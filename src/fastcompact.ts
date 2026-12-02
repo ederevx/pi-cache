@@ -60,9 +60,9 @@ export interface FastCompactPreparation {
  */
 export const FAST_SUMMARY_STUB =
   "pi-cache fast-compacted earlier turns without a model call. No action needed. " +
-  "Automatic pi-cache compaction can run only when the agent settles, at turn " +
-  "end, before a new turn, or after the cache TTL elapses while idle. " +
-  "Continue from the retained turns.";
+  "Automatic pi-cache compaction can run between turns of an active run, when " +
+  "the agent settles, before a new turn, or after the cache TTL elapses while " +
+  "idle. Continue from the retained turns.";
 
 /**
  * Fixed, byte-stable stand-in for an abandoned `/tree` branch. Kept
