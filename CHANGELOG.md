@@ -5,6 +5,14 @@ git tag, and the `version` in `package.json` matches the newest tag.
 
 ## [Unreleased]
 
+## [0.20.7] - 2026-12-01
+
+### Fixed
+
+- The fast-compaction summary states when automatic compaction can run: it
+  runs between the turns of an active run, when the agent settles, before a
+  new turn, and after the cache TTL while idle.
+
 ## [0.20.6] - 2026-12-01
 
 ### Fixed
