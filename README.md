@@ -45,7 +45,7 @@ and retention semantics are in `docs/design.md`.
   that scales with windows above 256K tokens, a ramp toward the window
   limit, and the active age of the live context raising that floor) with
   the expected cost of continuing versus rewriting the prefix, checked at
-  settle, at cache-TTL idle, before a cold turn, and at a saturated turn
+  settle, at cache-TTL idle, before a new turn, and at a saturated turn
   boundary.
 - **Fast compaction override.** When on, pi-cache answers every compaction
   reason, and a wanted `/tree` branch summary, with a byte-stable

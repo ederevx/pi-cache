@@ -59,8 +59,10 @@ export interface FastCompactPreparation {
  * change with a deliberate cache reset.
  */
 export const FAST_SUMMARY_STUB =
-  "Earlier conversation turns were fast-compacted by pi-cache (cache-first " +
-  "fast compaction). The working context is in the turns below.";
+  "pi-cache fast-compacted earlier turns without a model call. No action needed. " +
+  "Automatic pi-cache compaction can run only when the agent settles, at turn " +
+  "end, before a new turn, or after the cache TTL elapses while idle. " +
+  "Continue from the retained turns.";
 
 /**
  * Fixed, byte-stable stand-in for an abandoned `/tree` branch. Kept

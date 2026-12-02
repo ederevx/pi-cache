@@ -236,8 +236,8 @@ compaction is on, makes the compaction itself prefix-stable:
 2. The draw is evaluated at three idle points through one
    `CompactionTrigger`: `agent_settled` (a run fully settled), a
    session-scoped TTL timer that fires when the provider cache expires
-   while pi sits idle, and the `input` hook when a cold prompt arrives
-   before a turn. A fourth, mid-run point fires at the `turn_end`
+   while pi sits idle, and the `input` hook when eligible input arrives
+   before a new turn. A fourth, mid-run point fires at the `turn_end`
    boundary, but only when the pressure is saturated (probability 1) and
    the window is at least `PI_CACHE_MIDTERM_MIN_PERCENT` (default 50)
    percent full or past the degradation onset (the research band on
