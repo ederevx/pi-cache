@@ -5,6 +5,13 @@ git tag, and the `version` in `package.json` matches the newest tag.
 
 ## [Unreleased]
 
+## [0.20.5] - 2026-12-01
+
+### Changed
+
+- Fast-compaction summaries explain how pi-cache compacts, when automatic
+  compaction can run, and that no agent action is needed.
+
 ## [0.20.4] - 2026-11-23
 
 ### Fixed
