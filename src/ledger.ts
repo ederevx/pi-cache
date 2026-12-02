@@ -134,6 +134,12 @@ export class CacheLedger {
   private readonly maxRows: number;
   /** The active session identity, once known. */
   private sessionId: string | undefined;
+  /** The session the observations below belong to. */
+  private observedSession: string | undefined;
+  /** Newest observed turn of that session, persisted or not. */
+  private observedTurn: UsageRow | undefined = undefined;
+  /** Newest observed request of any kind, persisted or not. */
+  private observedRequest: UsageRow | undefined = undefined;
 
   constructor(sink: RecordSink, enabled: boolean, maxRows: number = 0) {
     this.sink = sink;
@@ -147,6 +153,9 @@ export class CacheLedger {
   useSession(sessionId: string): void {
     this.sessionId = sessionId;
     this.sessionRows = this.rows.filter((row) => row.session === sessionId);
+    this.observedSession = sessionId;
+    this.observedRequest = this.sessionRows[this.sessionRows.length - 1];
+    this.observedTurn = this.lastTurnRow();
   }
 
   /** The live telemetry switch (toggled from /cache-settings). */
@@ -179,8 +188,12 @@ export class CacheLedger {
     extras: RecordExtras,
     kind: UsageRow["kind"],
   ): UsageRow | undefined {
-    if (!usage || !this.enabledOn) return undefined;
+    if (!usage) return undefined;
     const row = this.buildRow(usage, model, session, extras, kind);
+    // The trigger reads live usage, so the observation is kept even when the
+    // row is not persisted (telemetry off, or a failed write).
+    this.observe(session, row);
+    if (!this.enabledOn) return undefined;
     // Only a persisted row may count; a failed write is not telemetry.
     if (!this.sink.append(row)) return undefined;
     this.rows.push(row);
@@ -211,7 +224,7 @@ export class CacheLedger {
    *  background refresh can never masquerade as turn activity. The
    *  telemetry `warm` flag is unrelated and never used for this. */
   lastUsage(): { input: number; cacheRead: number; cacheWrite: number } | undefined {
-    const last = this.lastTurnRow();
+    const last = this.observedTurnRow();
     return last ? { input: last.input, cacheRead: last.cacheRead, cacheWrite: last.cacheWrite } : undefined;
   }
 
@@ -221,19 +234,41 @@ export class CacheLedger {
    *  this instead of `lastUsage` so idle warming cannot pin the reading
    *  to a stale turn. */
   lastRequestUsage(): { input: number; cacheRead: number; cacheWrite: number } | undefined {
-    const last = this.sessionRows[this.sessionRows.length - 1];
+    const last = this.observedFor(this.observedRequest);
     return last ? { input: last.input, cacheRead: last.cacheRead, cacheWrite: last.cacheWrite } : undefined;
   }
 
-  /** Milliseconds since the current session's last recorded turn ended. */
+  /** Milliseconds since the current session's last turn was observed. */
   msSinceLastTurn(): number {
-    const last = this.lastTurnRow();
+    const last = this.observedTurnRow();
     return last ? Date.now() - last.ts : Number.POSITIVE_INFINITY;
   }
 
-  /** Globally-unique id of the current session's last row, if any. */
+  /** Globally-unique id of the current session's last turn row, if any. */
   lastRowId(): string | undefined {
     return this.lastTurnRow()?.id;
+  }
+
+  /** Keep the newest observation per kind for its session. */
+  private observe(session: string, row: UsageRow): void {
+    if (this.observedSession !== session) {
+      this.observedSession = session;
+      this.observedTurn = undefined;
+      this.observedRequest = undefined;
+    }
+    this.observedRequest = row;
+    if (row.kind !== "warm") this.observedTurn = row;
+  }
+
+  /** An observation, unless it belongs to a session that is not active. */
+  private observedFor(row: UsageRow | undefined): UsageRow | undefined {
+    if (this.sessionId !== undefined && this.observedSession !== this.sessionId) return undefined;
+    return row;
+  }
+
+  /** The newest observed turn of the active session. */
+  private observedTurnRow(): UsageRow | undefined {
+    return this.observedFor(this.observedTurn);
   }
 
   /** The session's newest real turn (`kind` absent or `"turn"`),

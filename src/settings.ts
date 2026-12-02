@@ -64,7 +64,11 @@ export interface ViewTheme {
 
 export class SettingsPresenter {
   /** The /cache-stats miss-taxonomy switch (live via /cache-settings). */
-  private readonly missDiagnosis = new FeatureSwitch(true);
+  private readonly missDiagnosis: FeatureSwitch;
+
+  constructor(missDiagnosis: boolean) {
+    this.missDiagnosis = new FeatureSwitch(missDiagnosis);
+  }
 
   /** The live miss-diagnosis switch (toggled from /cache-settings). */
   get missDiagnosisEnabled(): boolean {
@@ -104,7 +108,7 @@ export class SettingsPresenter {
       row("autoCompact", "Auto-compaction", "Compact in cold-window turns (cache already lost) at idle", on(live.autoCompact)),
       row("midterm", "Midterm compaction", "Allow a mid-run compaction when pressure is saturated and the context is at least the configured percent full or past the degradation onset", on(live.midterm)),
       row("fastCompaction", "Fast compaction", "Override pi's summarizer with a byte-stable fast cache-aware compaction", on(live.fastCompaction)),
-      row("fastDigest", "Fast digest", "Append a deterministic digest of the dropped span after the fast stub; huge spans fall back to pi's summarizer", on(live.fastDigest)),
+      row("fastDigest", "Fast digest", "Append a bounded, deterministic digest of the dropped span after the fast stub", on(live.fastDigest)),
       row("fastBranchSummary", "Fast branch summary", "Override /tree branch summarization with a byte-stable stub (lossier than compaction)", on(live.fastBranchSummary)),
     ];
     if (onRestore) rows.push(this.restoreRow(onRestore));

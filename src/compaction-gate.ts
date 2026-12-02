@@ -28,6 +28,9 @@ export class CompactionGate {
 
   /** Release the claim and remember the window as compacted. */
   settle(key: string): void {
+    // A completion that does not belong to the claimed window (a stale
+    // request finishing after a newer one began) leaves the claim alone.
+    if (this.inFlight !== key) return;
     this.inFlight = undefined;
     this.lastKey = key;
   }

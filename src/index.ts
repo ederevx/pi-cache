@@ -175,7 +175,7 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
     pressure,
   });
   const settingsStore = new UserSettingsStore(opts.settingsPath);
-  const settingsPresenter = new SettingsPresenter();
+  const settingsPresenter = new SettingsPresenter(opts.missDiagnosis);
   const statsPresenter = new CacheStatsPresenter();
   const switchBoard = new SettingsSwitchBoard(
     ledger,
@@ -286,7 +286,7 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
         ctx.getContextUsage?.(),
         signals.for(ctx as unknown as SessionContextView),
       ).shouldCompact,
-    keyOf: (ctx) => `${signals.sessionIdOf(ctx)}:${ledger.lastRowId() ?? "none"}`,
+    keyOf: (ctx) => `${signals.sessionIdOf(ctx)}:${autocompact.turnSequence}`,
     gate,
     request: compactionRequest,
   });
@@ -408,7 +408,7 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
           void compactionTrigger.tryCompact(ctx);
           return;
         }
-        const key = `${signals.sessionIdOf(ctx)}:${ledger.lastRowId() ?? "none"}`;
+        const key = `${signals.sessionIdOf(ctx)}:${autocompact.turnSequence}`;
         if (!gate.tryBegin(key)) return;
         gate.settle(key);
         autocompact.markCompacted();
@@ -660,7 +660,7 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
         pressure: livePressure
           ? { pressure: livePressure.pressure, probability: livePressure.probability }
           : undefined,
-        misses: missClassifier.stats(),
+        misses: settingsPresenter.missDiagnosisEnabled ? missClassifier.stats() : undefined,
       });
       // Command output is emitted through ctx (handler return values are
       // discarded by pi); toast in UI mode, fall back to stderr otherwise.

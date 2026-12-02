@@ -99,6 +99,18 @@ test("ledger: ignores undefined usage and disabled ledger", () => {
   assertEq(sink2.rows.length, 0, "undefined usage records nothing");
 });
 
+test("ledger: a disabled ledger still reports the session's last observation", () => {
+  const ledger = new CacheLedger(new MemorySink(), false);
+  const recorded = ledger.record({ ...usage, input: 10, cacheRead: 90 }, "m", "s");
+  assertEq(recorded, undefined, "nothing is persisted while telemetry is off");
+  assertDeepEq(
+    { ...ledger.lastUsage() },
+    { input: 10, cacheRead: 90, cacheWrite: 250 },
+    "the trigger still sees the turn",
+  );
+  assert(ledger.msSinceLastTurn() < 5000, "the observation is freshly stamped");
+});
+
 test("ledger: totals, session totals, last usage, gap", () => {
   const sink = new MemorySink();
   const ledger = new CacheLedger(sink, true);

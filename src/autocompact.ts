@@ -152,6 +152,12 @@ export class AutocompactController {
    *  `turnIndex` (which resets to 0 on every `agent_start`), so the turn
    *  cooldown is monotonic across runs. */
   private turnsSeen = 0;
+
+  /** Monotonic session-turn counter, for window keys that must advance
+   *  whether or not a telemetry row was persisted. */
+  get turnSequence(): number {
+    return this.turnsSeen;
+  }
   /** Whether any compaction completed this session. */
   private hasCompacted = false;
   /** Wall clock and session-turn count of the last completed compaction. */

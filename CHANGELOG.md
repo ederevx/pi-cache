@@ -5,6 +5,22 @@ git tag, and the `version` in `package.json` matches the newest tag.
 
 ## [Unreleased]
 
+## [0.20.6] - 2026-12-01
+
+### Fixed
+
+- The miss-diagnosis switch now governs the `/cache-stats` miss line and
+  survives a reload: it is handed to its owner, read before the line is
+  rendered, and kept by the settings store's sanitiser.
+- Compaction no longer depends on persisted telemetry. The trigger reads the
+  newest observation of the session even when nothing is written, so
+  disabling telemetry or losing the ledger cannot silence automatic
+  compaction, and the compaction window advances with the session's turn
+  counter instead of a row id.
+- The fast-digest row no longer claims a large-span fallback to pi's
+  summarizer, which the code does not have, and the design notes state the
+  digest's real caps.
+
 ## [0.20.5] - 2026-12-01
 
 ### Changed

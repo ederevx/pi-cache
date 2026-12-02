@@ -279,13 +279,12 @@ compaction is on, makes the compaction itself prefix-stable:
    summary text; the next compaction folds the previous summary's
    blocks (from `previousSummary`) in ahead of the new one, so the
    record accumulates across repeated compactions instead of the prior
-   summary vanishing inside the newly dropped span. Caps: 40 turns and
-   4000 chars per block, 20 files per list, 8 blocks / 8000 chars per
-   region, oldest blocks dropped with an omission counter. A span
-   estimated above `PI_CACHE_FAST_DIGEST_MAX_SPAN_TOKENS` (default
-   24000, ~4 chars/token) yields the whole proposal to pi's LLM
-   summarizer — very large losses still get real distillation. Digest
-   failure degrades to the bare stub (never wedges compaction).
+   summary vanishing inside the newly dropped span. Caps are 40 turns and
+   12,000 characters per block, 20 files per list, and 8 blocks or 24,000
+   characters per region, the oldest blocks dropped with an omission
+   counter. Fast compaction uses the bounded digest for dropped spans of
+   any size; if digest construction fails, the summary keeps the fast stub
+   and any available transcript pointer (never wedges compaction).
 6. The kept window is bounded (`src/kept-window.ts`). pi's own cut walks
    back to `keepRecentTokens`, but one context-visible entry that
    exceeds that budget by itself (a many-hundred-KB tool result) forces

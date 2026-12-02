@@ -86,6 +86,7 @@ export class UserSettingsStore {
     "fastCompaction",
     "fastBranchSummary",
     "fastDigest",
+    "missDiagnosis",
   ];
 
   /** Merge `patch` into the stored document and persist atomically. */

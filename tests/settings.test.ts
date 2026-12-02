@@ -30,7 +30,7 @@ import { AutocompactController } from "../src/autocompact.ts";
 import { FastCompactionController } from "../src/fastcompact.ts";
 import { UserSettingsStore } from "../src/user-settings.ts";
 import { join } from "node:path";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 
 const THEME: ViewTheme = { fg: (_color, text) => text };
 
@@ -86,7 +86,7 @@ function board(pinned: string[] = []) {
   const advisor = new CompactionAdvisor({ enabled: true });
   const autocompact = new AutocompactController({ enabled: true, cooldownSeconds: 0, midterm: true });
   const fast = new FastCompactionController({ enabled: true, branchEnabled: true });
-  const stats = new SettingsPresenter();
+  const stats = new SettingsPresenter(true);
   const store = new UserSettingsStore(file);
   return {
     board: new SettingsSwitchBoard(
@@ -142,7 +142,7 @@ function stored(file: string): Record<string, boolean> {
 }
 
 test("settings: rows keep the option order and every row carries a value", () => {
-  const rows = new SettingsPresenter().rows(LIVE);
+  const rows = new SettingsPresenter(true).rows(LIVE);
   assertEq(rows.length, 14, "row count");
   assertEq(
     rows.map((r) => r.id).join(","),
@@ -163,7 +163,7 @@ test("settings: non-tui modes print the listing and never open the view", async 
     printed += String(line);
   };
   try {
-    await new SettingsPresenter().present(
+    await new SettingsPresenter(true).present(
       LIVE,
       { custom: () => Promise.reject(new Error("must not render")) },
       "print",
@@ -179,9 +179,9 @@ test("settings: non-tui modes print the listing and never open the view", async 
 });
 
 test("settings: the restore action row appears only with a callback", () => {
-  const bare = new SettingsPresenter().rows(LIVE);
+  const bare = new SettingsPresenter(true).rows(LIVE);
   assertEq(bare.length, 14, "no action row without a callback");
-  const rows = new SettingsPresenter().rows(LIVE, new Set(), () => "done");
+  const rows = new SettingsPresenter(true).rows(LIVE, new Set(), () => "done");
   assertEq(rows.length, 15, "action row appended");
   const action = rows[rows.length - 1];
   assertEq(action.id, "restoreDefaults");
@@ -195,7 +195,7 @@ test("settings: confirming restore defaults runs the reset callback once", () =>
   initTheme("dark", false);
   let calls = 0;
   let closed = false;
-  const action = new SettingsPresenter().rows(LIVE, new Set(), () => {
+  const action = new SettingsPresenter(true).rows(LIVE, new Set(), () => {
     calls++;
     return "pi-cache: restored";
   })[14];
@@ -214,7 +214,7 @@ test("settings: the fallback listing includes the restore action row", async () 
     printed += String(line);
   };
   try {
-    await new SettingsPresenter().present(
+    await new SettingsPresenter(true).present(
       LIVE,
       undefined,
       "print",
@@ -239,7 +239,7 @@ test("settings: tui mode renders the two-column view through the custom UI", asy
       rendered = factory({}, THEME, {}, () => {}).render(80).join("\n");
     },
   };
-  await new SettingsPresenter().present(LIVE, ui as never, "tui", () => {});
+  await new SettingsPresenter(true).present(LIVE, ui as never, "tui", () => {});
   assert(rendered.includes("Fast compaction"), "renders the switch row");
   assert(rendered.includes("Telemetry"), "renders the option rows");
   assert(rendered.includes("on"), "renders a current value");
@@ -252,7 +252,7 @@ test("settings: a failed presentation reports why above the listing", async () =
     },
     notify: (message: string, kind?: string) => notices.push({ message, kind }),
   };
-  await new SettingsPresenter().present(LIVE, ui as never, "tui", () => {});
+  await new SettingsPresenter(true).present(LIVE, ui as never, "tui", () => {});
   assertEq(notices.length, 1, "one notice, not a silent fallback");
   assertEq(notices[0].kind, "error");
   assert(notices[0].message.includes("no dock here"), "the reason is carried");
@@ -269,7 +269,7 @@ test("settings: a successful presentation reports nothing", async () => {
     },
     notify: (message: string) => notices.push(message),
   };
-  await new SettingsPresenter().present(LIVE, ui as never, "tui", () => {});
+  await new SettingsPresenter(true).present(LIVE, ui as never, "tui", () => {});
   assertEq(notices.length, 0, "no notice on the success path");
 });
 
@@ -293,7 +293,7 @@ test("settings: a row that throws on input is reported and the dock survives", a
     },
     notify: (message: string) => notices.push(message),
   };
-  const presenter = new SettingsPresenter();
+  const presenter = new SettingsPresenter(true);
   const rows = presenter.rows(LIVE, new Set(), () => "done");
   const action = rows[rows.length - 1];
   action.submenu = () => {
@@ -349,6 +349,19 @@ test("settings: flipping one option moves only its owner and persists it", () =>
     stored(file),
     { telemetry: false, anchor: false, missDiagnosis: true },
     "one file keeps every choice",
+  );
+});
+
+test("settings: a stored miss-diagnosis choice survives an unrelated save", () => {
+  const file = `${scratchDir()}/owned-settings.json`;
+  writeFileSync(file, JSON.stringify({ missDiagnosis: false }), "utf8");
+  const store = new UserSettingsStore(file);
+  assertEq(store.load().missDiagnosis, false, "the stored choice is read back");
+  store.save({ telemetry: false });
+  assertEq(
+    new UserSettingsStore(file).load().missDiagnosis,
+    false,
+    "an unrelated save keeps it",
   );
 });
 
