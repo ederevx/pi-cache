@@ -176,10 +176,12 @@ then run the suite from the repo root:
 
 Use the versions from the deployed packages' `package.json` files, including
 their transitive `typebox` version. Confirm that the installed packages are
-real directories and match those versions before running the suite. The
-packages land as real directories, never as a link to the global install: a
-run then proves the deployed package shapes, and `typebox` resolves exactly
-as the extension loader resolves it. `tests/link_guard.py`
+real directories and match those versions before running the suite. Run it
+from a clean checkout: the install treats a previous run's packages as
+extraneous and removes them, leaving the suite unable to load. The packages
+land as real directories, never as a link to the global install: a run then
+loads the versions the installation ships, and `typebox` resolves exactly as
+the extension loader resolves it. `tests/link_guard.py`
 fails the lint step if any test source creates a link, so no case needs a
 privilege Windows does not grant by default.
 - `docs/research/` — distilled provider/extension evidence and citations
