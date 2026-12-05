@@ -5,6 +5,14 @@ git tag, and the `version` in `package.json` matches the newest tag.
 
 ## [Unreleased]
 
+## [0.20.8] - 2026-12-05
+
+### Changed
+
+- The documented suite run takes its pi and typebox versions from the
+  installation under test instead of naming 1.5.0, and stops when one is unset,
+  so it proves the deployed package shapes.
+
 ## [0.20.7] - 2026-12-01
 
 ### Fixed
