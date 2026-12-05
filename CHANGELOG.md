@@ -5,6 +5,14 @@ git tag, and the `version` in `package.json` matches the newest tag.
 
 ## [Unreleased]
 
+## [0.20.9] - 2026-12-05
+
+### Fixed
+
+- The documented suite run states that it needs a clean checkout, because a
+  second install prunes the packages the suite loads, and it claims only the
+  shipped versions and resolver it proves.
+
 ## [0.20.8] - 2026-12-05
 
 ### Changed
