@@ -160,16 +160,26 @@ temp files.
   tests, the installer guard's cases, the installer round-trip, and the
   mock-pi wiring test)
 
-Run the suite from the repo root:
+Set these variables to the versions in the pi installation being tested,
+then run the suite from the repo root:
 
+    : "${PI_CODING_AGENT_VERSION:?Set the deployed pi-coding-agent version}"
+    : "${PI_AI_VERSION:?Set the deployed pi-ai version}"
+    : "${PI_TUI_VERSION:?Set the deployed pi-tui version}"
+    : "${TYPEBOX_VERSION:?Set the deployed typebox version}"
     npm install --no-save --no-package-lock \
-      @earendil-works/pi-coding-agent@1.5.0 \
-      @earendil-works/pi-ai@1.5.0 typebox@1.3.27
+      "@earendil-works/pi-coding-agent@$PI_CODING_AGENT_VERSION" \
+      "@earendil-works/pi-ai@$PI_AI_VERSION" \
+      "@earendil-works/pi-tui@$PI_TUI_VERSION" \
+      "typebox@$TYPEBOX_VERSION"
     node --experimental-strip-types --experimental-transform-types tests/run.ts
 
-The packages land as real directories, never as a link to the global
-install: a run then proves the deployed package shapes, and `typebox`
-resolves exactly as the extension loader resolves it. `tests/link_guard.py`
+Use the versions from the deployed packages' `package.json` files, including
+their transitive `typebox` version. Confirm that the installed packages are
+real directories and match those versions before running the suite. The
+packages land as real directories, never as a link to the global install: a
+run then proves the deployed package shapes, and `typebox` resolves exactly
+as the extension loader resolves it. `tests/link_guard.py`
 fails the lint step if any test source creates a link, so no case needs a
 privilege Windows does not grant by default.
 - `docs/research/` — distilled provider/extension evidence and citations
