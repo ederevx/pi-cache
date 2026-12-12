@@ -51,9 +51,9 @@
  *                              churn, compactions
  *   /cache-settings          — two-column switch/option editor
  *
- * Config: PI_CACHE_* environment variables and pi-cache's owned settings
- * JSON (`~/.pi/agent/.pi-cache/settings.json`, toggled by /cache-settings);
- * durable telemetry goes to the `.pi-cache/` dot-dir (see constants.ts).
+ * Config: PI_CACHE_* environment variables and the piCache section of pi's
+ * settings.json (toggled by /cache-settings); durable telemetry goes to the
+ * `.pi-cache/` dot-dir (see constants.ts).
  */
 
 import { OptionsLoader } from "./constants.ts";
@@ -80,7 +80,6 @@ import { CacheEconomics } from "./economics.ts";
 import { ContextDegradation } from "./context-degradation.ts";
 import { FastCompactionController } from "./fastcompact.ts";
 import { MidtermCompactor } from "./midterm.ts";
-import { SettingsSwitchBoard } from "./settings-switch.ts";
 import { SessionSignals, type SessionContextView } from "./signals.ts";
 import { OpenRouterModelParams } from "./model-params.ts";
 import { ParamsStore } from "./params-store.ts";
@@ -91,8 +90,7 @@ import { CompactionTrigger } from "./compaction-trigger.ts";
 import { IdleTrigger } from "./idle-trigger.ts";
 import { BeforeTurnTrigger } from "./before-turn-trigger.ts";
 import { WarmingObserver } from "./warming-observer.ts";
-import { UserSettingsStore } from "./user-settings.ts";
-import { SettingsPresenter } from "./settings.ts";
+import { CacheSettings } from "./settings.ts";
 import { CacheStatsPresenter } from "./stats.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { dirname } from "node:path";
@@ -111,12 +109,11 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
   // directory is swept; sweeping one dir twice is a harmless no-op.
   const sweeper = new TempSweeper();
   sweeper.sweep(dirname(opts.ledgerPath));
-  sweeper.sweep(dirname(opts.settingsPath));
   sweeper.sweep(dirname(opts.modelParamsPath));
   // Pre-retention backups, bounded by their own ring/TTL/size GC.
   const backups = new BackupStore(opts.backupDir, {
     keep: opts.backupKeep,
-    ttlMs: opts.backupTtlDays * 24 * 60 * 60 * 1000,
+    ttlMs: opts.backupTtlSeconds * 1000,
     maxBytes: opts.backupMaxMb * 1024 * 1024,
   });
   backups.prune();
@@ -136,7 +133,6 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
   const warmingPolicy = new WarmingPolicy(opts.forceWarm, {
     hasPromptEvidence: () => ledger.lastUsage() !== undefined,
   });
-  const envPinned = new Set(loader.envPinnedIds());
   const economics = new CacheEconomics({
     continuationProbability: opts.pressureContinuation,
     maxRequests: opts.pressureMaxRequests,
@@ -153,11 +149,11 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
       floorStartFraction: opts.pressureDegradeFloorStartFraction,
       floorFullFraction: opts.pressureDegradeFloorFullFraction,
       floor: opts.pressureDegradeFloor,
-      halfLifeMs: opts.pressureDegradeHalfLifeMinutes * 60_000,
+      halfLifeMs: opts.pressureDegradeHalfLifeSeconds * 1000,
     }),
   });
   const fastcompact = new FastCompactionController({
-    enabled: opts.fastCompact,
+    enabled: opts.fastCompaction,
     branchEnabled: opts.fastBranchSummary,
     digestEnabled: opts.fastDigest,
     keepRatio: opts.fastKeepRatio,
@@ -167,33 +163,43 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
     enabled: opts.autoCompact,
     cooldownSeconds: opts.cooldownSeconds,
     coldFloor: opts.pressureColdFloor,
-    cacheNeutral: opts.fastCompact,
+    cacheNeutral: opts.fastCompaction,
     summaryCost: opts.pressureSummaryCost,
     minTokens: opts.pressureMinTokens,
     midterm: opts.midterm,
     midtermMinPercent: opts.midtermMinPercent,
     pressure,
   });
-  const settingsStore = new UserSettingsStore(opts.settingsPath);
-  const settingsPresenter = new SettingsPresenter(opts.missDiagnosis);
+  const cacheSettings = new CacheSettings();
   const statsPresenter = new CacheStatsPresenter();
-  const switchBoard = new SettingsSwitchBoard(
-    ledger,
-    normalizer,
-    anchor,
-    retention,
-    canonicalizer,
-    cacheKey,
-    warmingPolicy,
-    advisor,
-    autocompact,
-    fastcompact,
-    // The board toggles the miss-diagnosis switch that SettingsPresenter
-    // owns; CacheStatsPresenter is a stateless renderer and holds no flag.
-    settingsPresenter,
-    settingsStore,
-    envPinned,
-  );
+  // A flag edit reaches the controller that owns it as well as the store,
+  // so the running session behaves as the next one will. Numeric options
+  // without a live setter are saved for the next load.
+  const applyLive = (id: string, on: boolean): void => {
+    switch (id) {
+      case "telemetry": ledger.setEnabled(on); break;
+      case "dedupTools": normalizer.setDedupTools(on); break;
+      case "anchor": anchor.setEnabled(on); break;
+      case "retentionOverride": retention.setEnabled(on); break;
+      case "canonicalize": canonicalizer.setEnabled(on); break;
+      case "sharedKey": cacheKey.setEnabled(on); break;
+      case "forceWarm": warmingPolicy.setEnabled(on); break;
+      case "missDiagnosis": cacheSettings.setMissDiagnosisEnabled(on); break;
+      case "advisory": advisor.setEnabled(on); break;
+      case "autoCompact": autocompact.setEnabled(on); break;
+      case "midterm": autocompact.setMidtermEnabled(on); break;
+      case "fastCompaction":
+        fastcompact.setEnabled(on);
+        autocompact.setCacheNeutral(on);
+        break;
+      case "fastDigest": fastcompact.setDigestEnabled(on); break;
+      case "fastBranchSummary": fastcompact.setBranchEnabled(on); break;
+    }
+  };
+  const applyDefault = (id: string): void => {
+    if (cacheSettings.defaultValue(id) === true) applyLive(id, true);
+    else if (cacheSettings.defaultValue(id) === false) applyLive(id, false);
+  };
 
   const warming = new WarmingObserver({
     // Each newly confirmed warm refresh becomes a ledger row flagged
@@ -212,8 +218,8 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
   const modelParams = new OpenRouterModelParams({
     store: new ParamsStore(opts.modelParamsPath, opts.modelParamsMaxModels),
     url: opts.modelParamsUrl,
-    maxAgeMs: opts.modelParamsMaxAgeMs,
-    retryMs: opts.modelParamsRetryMs,
+    maxAgeMs: opts.modelParamsMaxAgeSeconds * 1000,
+    retryMs: opts.modelParamsRetrySeconds * 1000,
     timeoutMs: opts.modelParamsTimeoutMs,
   });
   const modelTtl = new ModelTtl(opts.cacheTtlProfiles);
@@ -617,21 +623,26 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
         // path; anything else opens (or prints) the switch view.
         const argument = typeof args === "string" ? args.trim().toLowerCase() : "";
         if (argument === "restore" || argument === "reset") {
-          const message = switchBoard.restoreDefaults();
-          ctx.ui?.notify?.(message, "info");
+          cacheSettings.restore((message, kind) => ctx.ui?.notify?.(message, kind));
+          for (const id of cacheSettings.ids()) applyDefault(id);
+          ctx.ui?.notify?.("pi-cache: restored default configuration " +
+            "(stored overrides cleared; environment-pinned rows still win)", "info");
           return;
         }
-        await settingsPresenter.present(
-          switchBoard.snapshot(),
-          ctx.ui,
-          ctx.mode,
-          (id, value) => {
-            const message = switchBoard.set(id, value);
-            if (message) ctx.ui?.notify?.(message, "info");
-          },
-          envPinned,
-          () => switchBoard.restoreDefaults(),
-        );
+        await cacheSettings.present(ctx.ui, ctx.mode, (id, value) => {
+          const result = cacheSettings.apply(id, value);
+          if ("error" in result) {
+            ctx.ui?.notify?.(`pi-cache: ${result.error}`, "error");
+            return;
+          }
+          const on = value === "true";
+          applyLive(id, on);
+          ctx.ui?.notify?.(
+            `pi-cache: ${result.label} ${value} (saved` +
+            (id === "missDiagnosis" || value === "true" || value === "false"
+              ? "" : "; applies on next load") + ")",
+            "info");
+        });
       } catch {
         console.error("pi-cache: could not render settings");
       }
@@ -660,7 +671,7 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
         pressure: livePressure
           ? { pressure: livePressure.pressure, probability: livePressure.probability }
           : undefined,
-        misses: settingsPresenter.missDiagnosisEnabled ? missClassifier.stats() : undefined,
+        misses: cacheSettings.missDiagnosisEnabled ? missClassifier.stats() : undefined,
       });
       // Command output is emitted through ctx (handler return values are
       // discarded by pi); toast in UI mode, fall back to stderr otherwise.

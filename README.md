@@ -81,7 +81,8 @@ origin keep pi's own rates. The last-good snapshot is persisted under
 `.pi-cache/model-params.json` (override with `PI_CACHE_MODEL_PARAMS`),
 tagged with the endpoint that produced it so a changed endpoint never
 applies another service's prices, and is used only when the endpoint is
-inaccessible. `PI_CACHE_MODEL_PARAMS_MAX_AGE_MS`, `_RETRY_MS`,
+inaccessible. `PI_CACHE_MODEL_PARAMS_MAX_AGE_SECONDS`, `_RETRY_SECONDS` (the retired
+`_MAX_AGE_MS` and `_RETRY_MS` spellings still convert),
 `_TIMEOUT_MS`, and `_MAX_MODELS` tune the poll. Polling is edge-cached
 (about once per 2 minutes has value), one request is in-flight at a
 time, and no prompts or session content leave the machine.
@@ -118,6 +119,25 @@ option to its built-in default; env-pinned rows keep the env value.
   wire, idle fires defer past an in-flight refresh, and confirmed
   refreshes land in the ledger as `kind: "warm"` telemetry rows.
 
+## Settings
+
+`/cache-settings` is pi's two-column settings view over one declaration
+(`settings-declaration.json`). Every tunable is a row: the 17 switches and
+four root numbers are listed first, and **Ledger and backups**, **Model
+catalog** and **Compaction pressure** open as submenus. Each label carries its
+unit (`(s)`, `(tokens)`, `(fraction)`, `(entries)`), and every row shows the
+value in effect; the default is the declared value, shown whenever nothing
+overrides it.
+
+Values are stored under `piCache` in pi's `settings.json`; the environment
+wins and marks a row read-only. A retired `.pi-cache/settings.json` migrates
+once into that section and is renamed `settings.json.migrated`. The last row
+restores every declared default and leaves other namespaces intact.
+
+The cache-lifetime table (`PI_CACHE_TTL_PROFILES`), the paths
+(`PI_CACHE_LEDGER`, `PI_CACHE_BACKUP_DIR`, `PI_CACHE_MODEL_PARAMS`) and the
+model-list URL are deployment inputs, documented below, not settings rows.
+
 ## Telemetry
 
 Telemetry goes to the `.pi-cache/ledger.jsonl` dot-dir and survives
@@ -134,8 +154,9 @@ window are folded into a baseline persisted inside the same file, so
 `/cache-stats` reports every request ever recorded (`global (all time)`)
 while the file stays bounded; the `session` scope remains the current
 session's retained window. A bounded pre-trim backup is captured before
-any shrinking rewrite (`PI_CACHE_LEDGER_BACKUPS`, `PI_CACHE_LEDGER_BACKUP_TTL_DAYS`, and
-`PI_CACHE_LEDGER_BACKUP_MAX_MB`).
+any shrinking rewrite (`PI_CACHE_LEDGER_BACKUPS`, `PI_CACHE_LEDGER_BACKUP_TTL_SECONDS`, and
+`PI_CACHE_LEDGER_BACKUP_MAX_MB`; the retired `_TTL_DAYS` spelling still
+converts).
 Session stats are rebuilt from the ledger on session start so they
 survive reloads, and stale atomic-write temp files are swept at load.
 

@@ -1,0 +1,656 @@
+{
+  "namespace": {
+    "key": "piCache",
+    "product": "pi-cache"
+  },
+  "groups": [
+    {
+      "id": "ledger",
+      "label": "Ledger and backups",
+      "description": "Ledger retention and backup ring"
+    },
+    {
+      "id": "modelCatalog",
+      "label": "Model catalog",
+      "description": "Pricing and limit metadata pull"
+    },
+    {
+      "id": "pressure",
+      "label": "Compaction pressure",
+      "description": "Economics and degradation thresholds"
+    }
+  ],
+  "settings": [
+    {
+      "id": "telemetry",
+      "label": "Telemetry",
+      "description": "Record per-request cache usage to the ledger",
+      "kind": "flag",
+      "default": true,
+      "env": [
+        {
+          "name": "PI_CACHE_TELEMETRY"
+        }
+      ]
+    },
+    {
+      "id": "dedupTools",
+      "label": "Dedup tools",
+      "description": "Drop exact-duplicate tool schemas from the payload",
+      "kind": "flag",
+      "default": true,
+      "env": [
+        {
+          "name": "PI_CACHE_DEDUP_TOOLS"
+        }
+      ]
+    },
+    {
+      "id": "anchor",
+      "label": "Breakpoint anchor",
+      "description": "Pin a fourth Anthropic breakpoint on stable mid-history",
+      "kind": "flag",
+      "default": true,
+      "env": [
+        {
+          "name": "PI_CACHE_ANCHOR"
+        }
+      ]
+    },
+    {
+      "id": "retentionOverride",
+      "label": "Long retention override",
+      "description": "Rewrite cache markers to the 1h/24h tier per request",
+      "kind": "flag",
+      "default": false,
+      "env": [
+        {
+          "name": "PI_CACHE_RETENTION_OVERRIDE"
+        }
+      ]
+    },
+    {
+      "id": "canonicalize",
+      "label": "Canonicalize listings",
+      "description": "Sort skill and AGENTS.md listings in the system prompt",
+      "kind": "flag",
+      "default": true,
+      "env": [
+        {
+          "name": "PI_CACHE_CANONICALIZE"
+        }
+      ]
+    },
+    {
+      "id": "sharedKey",
+      "label": "Shared cache key",
+      "description": "Derive the chat-completions prompt_cache_key from the prefix head so siblings share a bucket",
+      "kind": "flag",
+      "default": false,
+      "env": [
+        {
+          "name": "PI_CACHE_SHARED_KEY"
+        }
+      ]
+    },
+    {
+      "id": "forceWarm",
+      "label": "Force warming",
+      "description": "Answer every cache-warming decision with warm when pi's economics still justify it",
+      "kind": "flag",
+      "default": false,
+      "env": [
+        {
+          "name": "PI_CACHE_FORCE_WARM"
+        }
+      ]
+    },
+    {
+      "id": "missDiagnosis",
+      "label": "Miss diagnosis",
+      "description": "Show the miss taxonomy in /cache-stats",
+      "kind": "flag",
+      "default": true,
+      "env": [
+        {
+          "name": "PI_CACHE_MISS_DIAGNOSIS"
+        }
+      ]
+    },
+    {
+      "id": "advisory",
+      "label": "Compaction advisory",
+      "description": "Note warm-cache compactions that re-write the prefix",
+      "kind": "flag",
+      "default": true,
+      "env": [
+        {
+          "name": "PI_CACHE_ADVISORY"
+        }
+      ]
+    },
+    {
+      "id": "autoCompact",
+      "label": "Auto-compaction",
+      "description": "Compact in cold-window turns at idle",
+      "kind": "flag",
+      "default": true,
+      "env": [
+        {
+          "name": "PI_CACHE_AUTO_COMPACT"
+        }
+      ]
+    },
+    {
+      "id": "idleTrigger",
+      "label": "Idle trigger",
+      "description": "Fire the TTL-expiry compaction while pi is idle",
+      "kind": "flag",
+      "default": true,
+      "env": [
+        {
+          "name": "PI_CACHE_IDLE_TRIGGER"
+        }
+      ]
+    },
+    {
+      "id": "beforeTurn",
+      "label": "Before-turn trigger",
+      "description": "Defer a cold prompt to compact before the turn starts",
+      "kind": "flag",
+      "default": true,
+      "env": [
+        {
+          "name": "PI_CACHE_BEFORE_TURN"
+        }
+      ]
+    },
+    {
+      "id": "midterm",
+      "label": "Midterm compaction",
+      "description": "Allow a mid-run compaction when pressure is saturated and the window is at least the configured percent full",
+      "kind": "flag",
+      "default": true,
+      "env": [
+        {
+          "name": "PI_CACHE_MIDTERM"
+        }
+      ]
+    },
+    {
+      "id": "fastCompaction",
+      "label": "Fast compaction",
+      "description": "Override pi's summarizer with a byte-stable fast cache-aware compaction",
+      "kind": "flag",
+      "default": true,
+      "env": [
+        {
+          "name": "PI_CACHE_FAST_COMPACT"
+        }
+      ]
+    },
+    {
+      "id": "fastDigest",
+      "label": "Fast digest",
+      "description": "Append a deterministic dropped-span digest after the fast stub",
+      "kind": "flag",
+      "default": true,
+      "env": [
+        {
+          "name": "PI_CACHE_FAST_DIGEST"
+        }
+      ]
+    },
+    {
+      "id": "fastBranchSummary",
+      "label": "Fast branch summary",
+      "description": "Override /tree branch summarization with a byte-stable stub",
+      "kind": "flag",
+      "default": true,
+      "env": [
+        {
+          "name": "PI_CACHE_FAST_BRANCH_SUMMARY"
+        }
+      ]
+    },
+    {
+      "id": "cacheRetentionLong",
+      "label": "Long cache retention",
+      "description": "Select the long provider cache tier (PI_CACHE_RETENTION=long)",
+      "kind": "flag",
+      "default": false,
+      "env": [
+        {
+          "name": "PI_CACHE_RETENTION"
+        }
+      ],
+      "envMode": "off-word"
+    },
+    {
+      "id": "cooldownSeconds",
+      "label": "Cooldown (s)",
+      "description": "Minimum seconds between automatic compactions",
+      "kind": "number",
+      "default": 600,
+      "min": 0,
+      "env": [
+        {
+          "name": "PI_CACHE_COOLDOWN_SECONDS"
+        }
+      ]
+    },
+    {
+      "id": "cacheTtlSeconds",
+      "label": "Fallback cache lifetime (s)",
+      "description": "Provider cache lifetime when the model declares none",
+      "kind": "number",
+      "default": 300,
+      "min": 0,
+      "env": [
+        {
+          "name": "PI_CACHE_TTL_SECONDS"
+        }
+      ]
+    },
+    {
+      "id": "midtermMinPercent",
+      "label": "Midterm window occupancy (%)",
+      "description": "Window occupancy percent the midterm gate also requires",
+      "kind": "number",
+      "default": 50,
+      "integer": true,
+      "min": 0,
+      "max": 100,
+      "env": [
+        {
+          "name": "PI_CACHE_MIDTERM_MIN_PERCENT"
+        }
+      ]
+    },
+    {
+      "id": "fastKeepRatio",
+      "label": "Fast keep ratio (multiple)",
+      "description": "Fast-compaction kept-window cap as a multiple of pi's keep-recent budget",
+      "kind": "number",
+      "default": 4,
+      "min": 0,
+      "env": [
+        {
+          "name": "PI_CACHE_FAST_KEEP_RATIO"
+        }
+      ]
+    },
+    {
+      "id": "ledgerMaxRows",
+      "label": "Retained ledger rows (rows)",
+      "description": "Retained ledger rows before the oldest fold into the lifetime baseline; 0 is unbounded",
+      "kind": "number",
+      "default": 20000,
+      "integer": true,
+      "min": 0,
+      "env": [
+        {
+          "name": "PI_CACHE_LEDGER_MAX_ROWS"
+        }
+      ],
+      "group": "ledger"
+    },
+    {
+      "id": "backupKeep",
+      "label": "Ledger backups kept (files)",
+      "description": "Newest ledger backups retained in the ring",
+      "kind": "number",
+      "default": 3,
+      "integer": true,
+      "min": 0,
+      "env": [
+        {
+          "name": "PI_CACHE_LEDGER_BACKUPS"
+        }
+      ],
+      "group": "ledger"
+    },
+    {
+      "id": "backupTtlSeconds",
+      "label": "Backup lifetime (s)",
+      "description": "Ledger backup TTL; 0 disables it",
+      "kind": "number",
+      "default": 604800,
+      "integer": true,
+      "min": 0,
+      "env": [
+        {
+          "name": "PI_CACHE_LEDGER_BACKUP_TTL_SECONDS"
+        },
+        {
+          "name": "PI_CACHE_LEDGER_BACKUP_TTL_DAYS",
+          "convert": "daysToSeconds"
+        }
+      ],
+      "group": "ledger"
+    },
+    {
+      "id": "backupMaxMb",
+      "label": "Backup size cap (MiB)",
+      "description": "Total ledger backup size cap in MiB; 0 disables it",
+      "kind": "number",
+      "default": 32,
+      "integer": true,
+      "min": 0,
+      "env": [
+        {
+          "name": "PI_CACHE_LEDGER_BACKUP_MAX_MB"
+        }
+      ],
+      "group": "ledger"
+    },
+    {
+      "id": "modelParamsMaxAgeSeconds",
+      "label": "Model catalog freshness (s)",
+      "description": "In-memory freshness bound before a background re-pull",
+      "kind": "number",
+      "default": 300,
+      "integer": true,
+      "min": 0,
+      "env": [
+        {
+          "name": "PI_CACHE_MODEL_PARAMS_MAX_AGE_SECONDS"
+        },
+        {
+          "name": "PI_CACHE_MODEL_PARAMS_MAX_AGE_MS",
+          "convert": "secondsFromMs"
+        }
+      ],
+      "group": "modelCatalog"
+    },
+    {
+      "id": "modelParamsRetrySeconds",
+      "label": "Model catalog retry gap (s)",
+      "description": "Minimum gap between failed re-pull attempts",
+      "kind": "number",
+      "default": 60,
+      "integer": true,
+      "min": 0,
+      "env": [
+        {
+          "name": "PI_CACHE_MODEL_PARAMS_RETRY_SECONDS"
+        },
+        {
+          "name": "PI_CACHE_MODEL_PARAMS_RETRY_MS",
+          "convert": "secondsFromMs"
+        }
+      ],
+      "group": "modelCatalog"
+    },
+    {
+      "id": "modelParamsTimeoutMs",
+      "label": "Model catalog timeout (ms)",
+      "description": "Model-list fetch abort timeout in milliseconds, the unit fetch and Node timers use",
+      "kind": "number",
+      "default": 5000,
+      "integer": true,
+      "min": 1,
+      "max": 2147483647,
+      "env": [
+        {
+          "name": "PI_CACHE_MODEL_PARAMS_TIMEOUT_MS"
+        }
+      ],
+      "group": "modelCatalog"
+    },
+    {
+      "id": "modelParamsMaxModels",
+      "label": "Model catalog entries (entries)",
+      "description": "Maximum valid model entries loaded from the persisted snapshot",
+      "kind": "number",
+      "default": 5000,
+      "integer": true,
+      "min": 1,
+      "env": [
+        {
+          "name": "PI_CACHE_MODEL_PARAMS_MAX_MODELS"
+        }
+      ],
+      "group": "modelCatalog"
+    },
+    {
+      "id": "pressureColdFloor",
+      "label": "Cold floor (fraction)",
+      "description": "Coldness at or below which a non-churned cache is warm (0..1)",
+      "kind": "number",
+      "default": 0.2,
+      "min": 0,
+      "max": 1,
+      "env": [
+        {
+          "name": "PI_CACHE_PRESSURE_COLD_FLOOR"
+        }
+      ],
+      "group": "pressure"
+    },
+    {
+      "id": "pressureContinuation",
+      "label": "Continuation probability",
+      "description": "Expected remaining-request continuation in the economics model (0..1)",
+      "kind": "number",
+      "default": 0.15,
+      "min": 0,
+      "max": 1,
+      "env": [
+        {
+          "name": "PI_CACHE_PRESSURE_CONTINUATION"
+        }
+      ],
+      "group": "pressure"
+    },
+    {
+      "id": "pressureMaxRequests",
+      "label": "Maximum horizon (requests)",
+      "description": "Cap on the expected remaining-request horizon",
+      "kind": "number",
+      "default": 8,
+      "min": 1,
+      "env": [
+        {
+          "name": "PI_CACHE_PRESSURE_MAX_REQUESTS"
+        }
+      ],
+      "group": "pressure"
+    },
+    {
+      "id": "pressureKeepFraction",
+      "label": "Retained suffix (fraction)",
+      "description": "Estimated retained suffix a compaction rewrites (0..1)",
+      "kind": "number",
+      "default": 0.2,
+      "min": 0,
+      "max": 1,
+      "env": [
+        {
+          "name": "PI_CACHE_PRESSURE_KEEP_FRACTION"
+        }
+      ],
+      "group": "pressure"
+    },
+    {
+      "id": "pressureSummaryCost",
+      "label": "Summary cost (ratio)",
+      "description": "Cost of a compaction summary as a ratio of the prefix write",
+      "kind": "number",
+      "default": 0,
+      "min": 0,
+      "env": [
+        {
+          "name": "PI_CACHE_PRESSURE_SUMMARY_COST"
+        }
+      ],
+      "group": "pressure"
+    },
+    {
+      "id": "pressureMinTokens",
+      "label": "Minimum live tokens (tokens)",
+      "description": "Live context tokens required before economics pressure may fire",
+      "kind": "number",
+      "default": 50000,
+      "integer": true,
+      "min": 0,
+      "env": [
+        {
+          "name": "PI_CACHE_PRESSURE_MIN_TOKENS"
+        }
+      ],
+      "group": "pressure"
+    },
+    {
+      "id": "pressureDegradeStart",
+      "label": "Degradation onset (fraction)",
+      "description": "Window fraction where context degradation starts (0..1)",
+      "kind": "number",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "env": [
+        {
+          "name": "PI_CACHE_PRESSURE_DEGRADE_START"
+        }
+      ],
+      "group": "pressure"
+    },
+    {
+      "id": "pressureDegradeFull",
+      "label": "Degradation plateau (fraction)",
+      "description": "Window fraction where degradation reaches its plateau (0..1)",
+      "kind": "number",
+      "default": 0.85,
+      "min": 0,
+      "max": 1,
+      "env": [
+        {
+          "name": "PI_CACHE_PRESSURE_DEGRADE_FULL"
+        }
+      ],
+      "group": "pressure"
+    },
+    {
+      "id": "pressureDegradeGamma",
+      "label": "Degradation gamma (exponent)",
+      "description": "Curve exponent of the degradation band",
+      "kind": "number",
+      "default": 2,
+      "min": 0,
+      "env": [
+        {
+          "name": "PI_CACHE_PRESSURE_DEGRADE_GAMMA"
+        }
+      ],
+      "group": "pressure"
+    },
+    {
+      "id": "pressureDegradeFloorStartTokens",
+      "label": "Research band start (tokens)",
+      "description": "Live-token onset of the research band's absolute end",
+      "kind": "number",
+      "default": 32768,
+      "integer": true,
+      "min": 0,
+      "env": [
+        {
+          "name": "PI_CACHE_PRESSURE_DEGRADE_FLOOR_START_TOKENS"
+        }
+      ],
+      "group": "pressure"
+    },
+    {
+      "id": "pressureDegradeFloorFullTokens",
+      "label": "Research band plateau (tokens)",
+      "description": "Live-token plateau of the research band's absolute end",
+      "kind": "number",
+      "default": 131072,
+      "integer": true,
+      "min": 0,
+      "env": [
+        {
+          "name": "PI_CACHE_PRESSURE_DEGRADE_FLOOR_FULL_TOKENS"
+        }
+      ],
+      "group": "pressure"
+    },
+    {
+      "id": "pressureDegradeFloorStartFraction",
+      "label": "Research band start (fraction)",
+      "description": "Window fraction the band starts at when that is later (0..1)",
+      "kind": "number",
+      "default": 0.125,
+      "min": 0,
+      "max": 1,
+      "env": [
+        {
+          "name": "PI_CACHE_PRESSURE_DEGRADE_FLOOR_START_FRACTION"
+        }
+      ],
+      "group": "pressure"
+    },
+    {
+      "id": "pressureDegradeFloorFullFraction",
+      "label": "Research band plateau (fraction)",
+      "description": "Window fraction the band plateaus at when that is later (0..1)",
+      "kind": "number",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "env": [
+        {
+          "name": "PI_CACHE_PRESSURE_DEGRADE_FLOOR_FULL_FRACTION"
+        }
+      ],
+      "group": "pressure"
+    },
+    {
+      "id": "pressureDegradeFloor",
+      "label": "Research band height (fraction)",
+      "description": "Plateau height of the research band (0..1)",
+      "kind": "number",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "env": [
+        {
+          "name": "PI_CACHE_PRESSURE_DEGRADE_FLOOR"
+        }
+      ],
+      "group": "pressure"
+    },
+    {
+      "id": "pressureDegradeHalfLifeSeconds",
+      "label": "Active-age half-life (s)",
+      "description": "Half-life of active age for windows too large to trust; 0 disables it",
+      "kind": "number",
+      "default": 3600,
+      "min": 0,
+      "env": [
+        {
+          "name": "PI_CACHE_PRESSURE_DEGRADE_HALF_LIFE_SECONDS"
+        },
+        {
+          "name": "PI_CACHE_PRESSURE_DEGRADE_HALF_LIFE_MINUTES",
+          "convert": "minutesToSeconds"
+        }
+      ],
+      "group": "pressure"
+    },
+    {
+      "id": "pressureDegradeAgeGapSeconds",
+      "label": "Age gap cap (s)",
+      "description": "Most active time a single entry gap may claim",
+      "kind": "number",
+      "default": 300,
+      "min": 0,
+      "env": [
+        {
+          "name": "PI_CACHE_PRESSURE_DEGRADE_AGE_GAP_SECONDS"
+        }
+      ],
+      "group": "pressure"
+    }
+  ]
+}

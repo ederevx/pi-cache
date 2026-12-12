@@ -16,7 +16,7 @@ import {
   scratchDir,
   waitFor,
 } from "./harness.ts";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { existsSync, readFileSync, mkdirSync, writeFileSync, utimesSync } from "node:fs";
 import { FAST_BRANCH_STUB, FAST_SUMMARY_STUB } from "../src/fastcompact.ts";
 import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
@@ -142,7 +142,6 @@ const PI_CACHE_KEYS = [
   "PI_CACHE_FAST_COMPACT",
   "PI_CACHE_FAST_BRANCH_SUMMARY",
   "PI_CACHE_LEDGER",
-  "PI_CACHE_SETTINGS",
 ];
 
 function assertToolNames(tools: Array<{ name: string }>, expected: string[]): void {
@@ -157,7 +156,7 @@ test("extension: midterm fires at a turn boundary only at saturated half-full co
   mkdirSync(root, { recursive: true });
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: join(root, "settings.json"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
     PI_CACHE_FAST_COMPACT: "1",
   });
   try {
@@ -223,7 +222,7 @@ test("extension: midterm falls back to the aborting request without fast compact
   mkdirSync(root, { recursive: true });
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: join(root, "settings.json"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
     PI_CACHE_FAST_COMPACT: "0",
   });
   try {
@@ -262,7 +261,7 @@ test("extension: default cold-window auto-compaction lifecycle", async () => {
   mkdirSync(root, { recursive: true });
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: join(root, "settings.json"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
     PI_CACHE_FAST_COMPACT: "1",
   });
   try {
@@ -386,8 +385,8 @@ test("extension: default cold-window auto-compaction lifecycle", async () => {
     };
     await pi.commands.get("cache-settings")!.handler([], settingsCtx as never);
     assert(customCalled, "the two-column custom view was requested");
-    assert(renderedText.includes("Fast compaction"), "renders the fast-compaction row");
-    assert(renderedText.includes("Telemetry"), "renders the option rows");
+    assert(renderedText.includes("Telemetry"), "renders the first option row");
+    assert(renderedText.includes("Dedup tools"), "renders the visible option rows");
 
     // 7. Fail-open: garbage events never throw.
     await pi.emit("message_end", null, null);
@@ -406,7 +405,7 @@ test("extension: async auto-compact failure is fail-open", async () => {
   mkdirSync(root, { recursive: true });
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: join(root, "settings.json"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
   });
   try {
     const { default: factory } = await import("../src/index.ts");
@@ -443,7 +442,7 @@ test("extension: cache_compact queues and fires at the settled boundary", async 
   mkdirSync(root, { recursive: true });
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: join(root, "settings.json"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
     PI_CACHE_FAST_COMPACT: "1",
     // The explicit request must still fire with automatic compaction off.
     PI_CACHE_AUTO_COMPACT: "0",
@@ -509,7 +508,7 @@ test("extension: settings dismissal stays silent", async () => {
   mkdirSync(root, { recursive: true });
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: join(root, "settings.json"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
   });
   try {
     const { default: factory } = await import("../src/index.ts");
@@ -539,7 +538,7 @@ test("extension: settings custom-view failure falls back to the listing", async 
   mkdirSync(root, { recursive: true });
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: join(root, "settings.json"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
   });
   try {
     const { default: factory } = await import("../src/index.ts");
@@ -577,7 +576,7 @@ test("extension: input defers a cold prompt until compaction completes", async (
   mkdirSync(root, { recursive: true });
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: join(root, "settings.json"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
   });
   try {
     const { default: factory } = await import("../src/index.ts");
@@ -628,7 +627,7 @@ test("extension: idle trigger fires at TTL expiry", async () => {
   mkdirSync(root, { recursive: true });
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: join(root, "settings.json"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
     PI_CACHE_FAST_COMPACT: "0",
     PI_CACHE_TTL_SECONDS: "1",
   });
@@ -677,7 +676,7 @@ test("extension: startup sweeps a stale model-params atomic temp", async () => {
   utimesSync(stale, old, old);
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: join(root, "settings.json"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
   });
   try {
     const { default: factory } = await import("../src/index.ts");
@@ -693,7 +692,7 @@ test("extension: warm-cache advisory is observational", async () => {
   mkdirSync(root, { recursive: true });
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: join(root, "settings.json"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
     PI_CACHE_ADVISORY: "1",
     PI_CACHE_FAST_COMPACT: "0",
   });
@@ -738,7 +737,7 @@ test("extension: disabled features short-circuit", async () => {
   mkdirSync(root, { recursive: true });
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: join(root, "settings.json"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
     PI_CACHE_AUTO_COMPACT: "0",
     PI_CACHE_PIN_SESSION: "0",
   });
@@ -774,7 +773,7 @@ test("extension: fast-compaction switch toggles and persists", async () => {
   const settingsFile = join(root, "settings.json");
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: settingsFile,
+    PI_CODING_AGENT_DIR: dirname(settingsFile),
     PI_CACHE_AUTO_COMPACT: "0",
   });
   try {
@@ -816,9 +815,9 @@ test("extension: fast-compaction switch toggles and persists", async () => {
     assert(view !== undefined, "switch row present");
     view.selectItem("fastCompaction");
     view.handleInput("\r");
-    assert(notified.includes("fast compaction off"), "notification: " + notified);
-    const saved = JSON.parse(readFileSync(settingsFile, "utf8")) as { fastCompaction?: boolean };
-    assertEq(saved.fastCompaction, false, "switch persisted off");
+    assert(notified.includes("Fast compaction false"), "notification: " + notified);
+    const saved = JSON.parse(readFileSync(settingsFile, "utf8")) as { piCache?: { fastCompaction?: boolean } };
+    assertEq(saved.piCache?.fastCompaction, false, "switch persisted off");
 
     const after = await pi.emit(
       "session_before_compact",
@@ -837,7 +836,7 @@ test("extension: fast branch-summary switch toggles independently", async () => 
   const settingsFile = join(root, "settings.json");
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: settingsFile,
+    PI_CODING_AGENT_DIR: dirname(settingsFile),
     PI_CACHE_AUTO_COMPACT: "0",
   });
   try {
@@ -872,9 +871,9 @@ test("extension: fast branch-summary switch toggles independently", async () => 
     view.selectItem("fastBranchSummary");
     view.handleInput("\r");
     const saved = JSON.parse(readFileSync(settingsFile, "utf8")) as {
-      fastBranchSummary?: boolean;
+      piCache?: { fastBranchSummary?: boolean };
     };
-    assertEq(saved.fastBranchSummary, false, "branch switch persisted off");
+    assertEq(saved.piCache?.fastBranchSummary, false, "branch switch persisted off");
 
     const after = await pi.emit("session_before_tree", treePrep, ctx);
     assertEq(after[0], undefined, "branch summary off after toggle");
@@ -895,7 +894,7 @@ test("extension: fast digest appends the span record and toggles independently",
   const settingsFile = join(root, "settings.json");
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: settingsFile,
+    PI_CODING_AGENT_DIR: dirname(settingsFile),
     PI_CACHE_AUTO_COMPACT: "0",
   });
   try {
@@ -947,9 +946,9 @@ test("extension: fast digest appends the span record and toggles independently",
     view.selectItem("fastDigest");
     view.handleInput("\r");
     const saved = JSON.parse(readFileSync(settingsFile, "utf8")) as {
-      fastDigest?: boolean;
+      piCache?: { fastDigest?: boolean };
     };
-    assertEq(saved.fastDigest, false, "digest switch persisted off");
+    assertEq(saved.piCache?.fastDigest, false, "digest switch persisted off");
 
     const after = await pi.emit("session_before_compact", prep, ctx);
     const fastAfter = after[0] as { compaction?: { summary: string } } | undefined;
@@ -967,7 +966,7 @@ test("extension: fast compaction bounds an oversized kept window", async () => {
   mkdirSync(root, { recursive: true });
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: join(root, "settings.json"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
     PI_CACHE_AUTO_COMPACT: "0",
   });
   try {
@@ -1017,7 +1016,7 @@ test("extension: option rows toggle, persist, and take effect", async () => {
   const settingsFile = join(root, "settings.json");
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: settingsFile,
+    PI_CODING_AGENT_DIR: dirname(settingsFile),
     PI_CACHE_AUTO_COMPACT: "0",
   });
   try {
@@ -1069,9 +1068,9 @@ test("extension: option rows toggle, persist, and take effect", async () => {
     assert(view !== undefined, "telemetry row present");
     view.selectItem("telemetry");
     view.handleInput("\r");
-    assert(notified.includes("telemetry off"), "notification: " + notified);
-    const saved = JSON.parse(readFileSync(settingsFile, "utf8")) as { telemetry?: boolean };
-    assertEq(saved.telemetry, false, "telemetry persisted off");
+    assert(notified.includes("Telemetry false"), "notification: " + notified);
+    const saved = JSON.parse(readFileSync(settingsFile, "utf8")) as { piCache?: { telemetry?: boolean } };
+    assertEq(saved.piCache?.telemetry, false, "telemetry persisted off");
 
     // A second turn is dropped, so the ledger stays at one row.
     await pi.emit("message_end", usageEvent, { model: { id: "m1" } });
@@ -1088,12 +1087,12 @@ test("extension: /cache-settings restore clears the stored overrides", async () 
   const settingsFile = join(root, "settings.json");
   writeFileSync(
     settingsFile,
-    JSON.stringify({ telemetry: false, anchor: false }) + "\n",
+    JSON.stringify({ piCache: { telemetry: false, anchor: false } }) + "\n",
     { mode: 0o600 },
   );
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: settingsFile,
+    PI_CODING_AGENT_DIR: dirname(settingsFile),
   });
   try {
     const { default: factory } = await import("../src/index.ts");
@@ -1134,7 +1133,7 @@ test("extension: the pricing pull follows the model's endpoint, not a provider n
   mkdirSync(root, { recursive: true });
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: join(root, "settings.json"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
     PI_CACHE_MODEL_PARAMS: join(root, "model-params.json"),
     PI_CACHE_MODEL_PARAMS_URL: "https://pricing.example.com/models",
   });
@@ -1180,7 +1179,7 @@ test("extension: fetched rates price the model only on the priced origin", async
   mkdirSync(root, { recursive: true });
   setEnv({
     PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
-    PI_CACHE_SETTINGS: join(root, "settings.json"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
     PI_CACHE_MODEL_PARAMS: join(root, "model-params.json"),
     PI_CACHE_MODEL_PARAMS_URL: "https://pricing.example.com/models",
     PI_CACHE_PRESSURE_MIN_TOKENS: "1",
