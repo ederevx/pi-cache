@@ -1104,12 +1104,12 @@ test("extension: /cache-settings restore clears the stored overrides", async () 
       ui: { notify: (text: string) => { notified = text; } },
     };
     await pi.commands.get("cache-settings")!.handler("restore", notifyCtx as never);
-    assert(notified.includes("restored default configuration"), "notify: " + notified);
+    assert(notified.includes("Restored pi-cache default configuration"), "notify: " + notified);
     assertEq(readFileSync(settingsFile, "utf8").trim(), "{}", "overrides cleared");
 
     // The `reset` alias behaves the same.
     await pi.commands.get("cache-settings")!.handler("reset", notifyCtx as never);
-    assert(notified.includes("restored default configuration"), "alias: " + notified);
+    assert(notified.includes("Restored pi-cache default configuration"), "alias: " + notified);
 
     // The stderr fallback listing still names the action row.
     let printed = "";
