@@ -59,7 +59,7 @@ export class CacheStateReader {
   }
 
   /** Normalize pi's context usage when it carries positive numbers. */
-  private static contextOf(
+  static contextOf(
     usage: ContextUsageLike | undefined,
   ): { tokens: number; contextWindow: number; percent: number } | undefined {
     if (usage === undefined) return undefined;

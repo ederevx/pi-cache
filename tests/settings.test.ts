@@ -41,8 +41,8 @@ function withAgentDir(fn: (dir: string) => void): void {
 test("settings: the declaration owns every row, default and unit", () => withAgentDir(() => {
   const settings = new CacheSettings();
   const rows = settings.rows();
-  assertEq(rows.length, 24, "20 root rows, 3 group parents and the restore row");
-  assertEq(settings.ids().length, 44, "44 declared settings");
+  assertEq(rows.length, 25, "21 root rows, 3 group parents and the restore row");
+  assertEq(settings.ids().length, 45, "45 declared settings");
   assertEq(rows[0].id, "telemetry");
   assertEq(rows[0].value, "true", "a flag shows true");
   const grouped = rows.filter((row) => row.children !== undefined);

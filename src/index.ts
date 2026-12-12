@@ -15,9 +15,10 @@
  *                             system-listing canonicalization, and
  *                             shared OpenAI prompt_cache_key derivation
  *   turn_end                 — reconcile landed warm refreshes + turn
- *                              bookkeeping for auto-compaction, and propose a
+ *                              bookkeeping for auto-compaction, propose a
  *                              gated midterm compaction draft that lets pi
- *                              compact in-run and continue (fast compaction)
+ *                              compact in-run and continue (fast compaction),
+ *                              and otherwise add the context notice
  *   cache_warming_decision   — observe pi's warm intent, reconcile the
  *                              persisted cache_warm entries, and apply the
  *                              forced-warm policy when enabled
@@ -60,6 +61,7 @@ import { OptionsLoader } from "./constants.ts";
 import { PreCacheTool } from "./pre-cache.ts";
 import { CacheCompactTool } from "./cache-compact.ts";
 import { CacheStateReader } from "./cache-state.ts";
+import { ContextNotice } from "./context-notice.ts";
 import { CacheLedger } from "./ledger.ts";
 import { RowExtrasBuilder } from "./row-extras.ts";
 import { FileRecordSink } from "./sink.ts";
@@ -126,6 +128,7 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
     dedupTools: opts.dedupTools,
   });
   const advisor = new CompactionAdvisor({ enabled: opts.advisory });
+  const contextNotice = new ContextNotice(opts.contextNotice);
   const anchor = new BreakpointAnchor();
   const retention = new RetentionRewriter(opts.retentionOverride);
   const canonicalizer = new SystemCanonicalizer(opts.canonicalize);
@@ -186,6 +189,7 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
       case "forceWarm": warmingPolicy.setEnabled(on); return true;
       case "missDiagnosis": cacheSettings.setMissDiagnosisEnabled(on); return true;
       case "advisory": advisor.setEnabled(on); return true;
+      case "contextNotice": contextNotice.setEnabled(on); return true;
       case "autoCompact": autocompact.setEnabled(on); return true;
       case "midterm": autocompact.setMidtermEnabled(on); return true;
       case "fastCompaction":
@@ -333,6 +337,7 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
       ledger.useSession(signals.sessionIdOf(ctx));
       missClassifier.useSession(signals.sessionIdOf(ctx));
       cacheCompact.reset();
+      contextNotice.reset();
       // Always attempt a fresh pull of the live model parameters; the
       // background refresh leaves last-good in place when the endpoint is
       // unreachable. Only models the configured list prices have fetched
@@ -415,6 +420,7 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
           signals.for(ctx as unknown as SessionContextView),
         )
       ) {
+        contextNotice.reset();
         const draft = midterm.draft(ctx, usage?.tokens ?? undefined);
         if (!draft) {
           void compactionTrigger.tryCompact(ctx);
@@ -445,6 +451,17 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
       }
     } catch {
       /* bookkeeping only */
+    }
+    // Context notice: after each response, one model-visible line with pi's
+    // actual usage and the automatic-handling reminder. Persisted at the tail,
+    // so the cached prefix is unaffected; an unchanged line is skipped. Runs
+    // outside the bookkeeping try so a bookkeeping throw still reports.
+    try {
+      const stopReason = (event.message as { stopReason?: string } | undefined)?.stopReason;
+      const entry = contextNotice.entryFor(ctx.getContextUsage?.(), stopReason);
+      if (entry) return { entries: [...(event.entries ?? []), entry] };
+    } catch {
+      /* the notice is advisory; never break the turn */
     }
   });
 
@@ -555,6 +572,7 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
       // source (our ctx.compact, pi's threshold/overflow, the fast override),
       // so its cooldown and counter track reality.
       autocompact.markCompacted();
+      contextNotice.reset();
       const fromExtension =
         event?.fromExtension === true || event?.compactionEntry?.fromHook === true;
       if (fromExtension) fastcompact.recordCompaction();
@@ -602,6 +620,7 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
 
   pi.on("session_tree", async (event) => {
     try {
+      contextNotice.reset();
       if (event?.summaryEntry) {
         pi.appendEntry("pi-cache-tree", { fromExtension: event.fromExtension === true });
       }

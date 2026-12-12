@@ -426,7 +426,7 @@ variables (the env-var idiom common to pi extensions):
   `PI_CACHE_CANONICALIZE` (default true), `PI_CACHE_SHARED_KEY`
   (default off), `PI_CACHE_FORCE_WARM` (default off),
   `PI_CACHE_MISS_DIAGNOSIS` (default true), `PI_CACHE_ADVISORY`
-  (default true)
+  (default true), `PI_CACHE_CONTEXT_NOTICE` (default true)
 - Removed: `PI_CACHE_PIN_SESSION` — pi 0.87 providers key affinity on
   content (prompt_cache_key / sticky-routing headers pi-ai already
   sends), so header injection was inert; OpenAI bucket sharing is the

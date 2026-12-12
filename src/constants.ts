@@ -39,6 +39,8 @@ export interface PiCacheOptions {
   missDiagnosis: boolean;
   /** Log compaction advisories (observational only). */
   advisory: boolean;
+  /** Tell the model its actual context usage after each response. */
+  contextNotice: boolean;
   /** Absolute path of the usage ledger (baseline header plus row window). */
   ledgerPath: string;
   /** Retained ledger rows before the oldest are folded into the lifetime
@@ -159,6 +161,7 @@ export class OptionsLoader {
       forceWarm: flag("forceWarm"),
       missDiagnosis: flag("missDiagnosis"),
       advisory: flag("advisory"),
+      contextNotice: flag("contextNotice"),
       ledgerPath: this.env["PI_CACHE_LEDGER"] || LEDGER_DEFAULT,
       ledgerMaxRows: number("ledgerMaxRows"),
       backupDir: this.env["PI_CACHE_BACKUP_DIR"] || BACKUP_DEFAULT,

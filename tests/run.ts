@@ -82,6 +82,7 @@ import "./settings-kit.test.ts";
 import "./settings-reconciler.test.ts";
 import "./stats.test.ts";
 import "./calibration.test.ts";
+import "./context-notice.test.ts";
 import "./extension.test.ts";
 
 // 2. Unit + end-to-end suite.

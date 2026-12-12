@@ -130,6 +130,18 @@
       ]
     },
     {
+      "id": "contextNotice",
+      "label": "Context notice",
+      "description": "After each response, give the model pi's actual context usage and a reminder that pi-cache handles context",
+      "kind": "flag",
+      "default": true,
+      "env": [
+        {
+          "name": "PI_CACHE_CONTEXT_NOTICE"
+        }
+      ]
+    },
+    {
       "id": "autoCompact",
       "label": "Auto-compaction",
       "description": "Compact in cold-window turns at idle",

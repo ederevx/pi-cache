@@ -135,6 +135,7 @@ const PI_CACHE_KEYS = [
   "PI_CACHE_SHARED_KEY",
   "PI_CACHE_FORCE_WARM",
   "PI_CACHE_ADVISORY",
+  "PI_CACHE_CONTEXT_NOTICE",
   "PI_CACHE_AUTO_COMPACT",
   "PI_CACHE_MIDTERM",
   "PI_CACHE_IDLE_TRIGGER",
@@ -212,6 +213,11 @@ test("extension: midterm fires at a turn boundary only at saturated half-full co
       (boundary?.entries?.[0]?.summary ?? "").startsWith(FAST_SUMMARY_STUB),
       "uses the fast summary",
     );
+    assertEq(boundary?.entries?.length, 1, "midterm returns only its draft");
+    const afterMidterm = await pi.emit("turn_end", { turnIndex: 2 }, below.ctx);
+    const notice = (afterMidterm[0] as { entries?: Array<{ customType?: string }> } | undefined)
+      ?.entries?.[0];
+    assertEq(notice?.customType, "pi-cache-context", "the notice re-arms after the midterm draft");
   } finally {
     unsetEnv(PI_CACHE_KEYS);
   }
@@ -1233,5 +1239,109 @@ test("extension: fetched rates price the model only on the priced origin", async
   } finally {
     globalThis.fetch = originalFetch;
     unsetEnv([...PI_CACHE_KEYS, "PI_CACHE_MODEL_PARAMS", "PI_CACHE_MODEL_PARAMS_URL", "PI_CACHE_PRESSURE_MIN_TOKENS"]);
+  }
+});
+
+test("extension: turn_end adds one context notice per changed response", async () => {
+  const root = join(scratchDir(), "context-notice-wiring");
+  mkdirSync(root, { recursive: true });
+  setEnv({
+    PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
+    PI_CACHE_FAST_COMPACT: "0",
+  });
+  try {
+    const { default: factory } = await import("../src/index.ts");
+    const pi = new MockPi();
+    factory(pi as never);
+    const usage = { percent: 40, tokens: 40_000, contextWindow: 100_000 };
+    const ctx = makeCtx({ getContextUsage: () => usage }).ctx;
+    const turn = { turnIndex: 0, toolResults: [{}], message: { stopReason: "toolUse" } };
+
+    const first = (await pi.emit("turn_end", turn, ctx))[0] as
+      | { entries?: Array<{ customType?: string }>; continue?: boolean }
+      | undefined;
+    assertEq(first?.entries?.[0]?.customType, "pi-cache-context", "adds the notice");
+    assertEq(first?.continue, undefined, "does not request a turn");
+
+    const repeat = await pi.emit("turn_end", turn, ctx);
+    assertEq(repeat[0], undefined, "unchanged usage gives no entry");
+
+    await pi.emit("session_compact", {}, ctx);
+    const afterCompact = (await pi.emit("turn_end", turn, ctx))[0] as
+      | { entries?: Array<{ customType?: string }> }
+      | undefined;
+    assertEq(
+      afterCompact?.entries?.[0]?.customType,
+      "pi-cache-context",
+      "compaction re-arms the notice",
+    );
+
+    const changed = makeCtx({
+      getContextUsage: () => ({ percent: 41, tokens: 41_000, contextWindow: 100_000 }),
+    }).ctx;
+    const aborted = await pi.emit(
+      "turn_end",
+      { turnIndex: 1, toolResults: [], message: { stopReason: "aborted" } },
+      changed,
+    );
+    assertEq(aborted[0], undefined, "aborted responses are skipped");
+  } finally {
+    unsetEnv(PI_CACHE_KEYS);
+  }
+});
+
+test("extension: context notice honors PI_CACHE_CONTEXT_NOTICE=0", async () => {
+  const root = join(scratchDir(), "context-notice-off");
+  mkdirSync(root, { recursive: true });
+  setEnv({
+    PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
+    PI_CACHE_FAST_COMPACT: "0",
+    PI_CACHE_CONTEXT_NOTICE: "0",
+  });
+  try {
+    const { default: factory } = await import("../src/index.ts");
+    const pi = new MockPi();
+    factory(pi as never);
+    const ctx = makeCtx({
+      getContextUsage: () => ({ percent: 40, tokens: 40_000, contextWindow: 100_000 }),
+    }).ctx;
+    const result = await pi.emit(
+      "turn_end",
+      { turnIndex: 0, toolResults: [], message: { stopReason: "stop" } },
+      ctx,
+    );
+    assertEq(result[0], undefined, "the flag disables the notice");
+  } finally {
+    unsetEnv(PI_CACHE_KEYS);
+  }
+});
+
+test("extension: a throwing usage reader never breaks the turn", async () => {
+  const root = join(scratchDir(), "context-notice-throw");
+  mkdirSync(root, { recursive: true });
+  setEnv({
+    PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
+    PI_CACHE_FAST_COMPACT: "0",
+  });
+  try {
+    const { default: factory } = await import("../src/index.ts");
+    const pi = new MockPi();
+    factory(pi as never);
+    const ctx = makeCtx({
+      getContextUsage: () => {
+        throw new Error("usage unavailable");
+      },
+    }).ctx;
+    const result = await pi.emit(
+      "turn_end",
+      { turnIndex: 0, toolResults: [], message: { stopReason: "stop" } },
+      ctx,
+    );
+    assertEq(result[0], undefined, "the notice fails open");
+  } finally {
+    unsetEnv(PI_CACHE_KEYS);
   }
 });
