@@ -630,8 +630,6 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
         const argument = typeof args === "string" ? args.trim().toLowerCase() : "";
         if (argument === "restore" || argument === "reset") {
           cacheSettings.restore((message, kind) => ctx.ui?.notify?.(message, kind));
-          ctx.ui?.notify?.("pi-cache: restored default configuration " +
-            "(stored overrides cleared; environment-pinned rows still win)", "info");
           return;
         }
         await cacheSettings.present(ctx.ui, ctx.mode, (id, value) => {

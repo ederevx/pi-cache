@@ -29,18 +29,18 @@ export type { SettingsChange } from "../lib/settings-kit/types.ts";
 /** The kit presenter, with one hook that runs after a restore clears the
  *  store so the running session follows the rows the view now shows. */
 class CachePresenter extends SettingsPresenter {
-	constructor(
-		file: ConstructorParameters<typeof SettingsPresenter>[0],
-		store: SettingsStore,
-		private readonly afterRestore: () => void,
-	) {
-		super(file, store);
-	}
+  constructor(
+    file: ConstructorParameters<typeof SettingsPresenter>[0],
+    store: SettingsStore,
+    private readonly afterRestore: () => void,
+  ) {
+    super(file, store);
+  }
 
-	override restoreDefaults(notify?: Notify): void {
-		super.restoreDefaults(notify);
-		this.afterRestore();
-	}
+  override restoreDefaults(notify?: Notify): void {
+    super.restoreDefaults(notify);
+    this.afterRestore();
+  }
 }
 
 export class CacheSettings {
