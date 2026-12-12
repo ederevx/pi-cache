@@ -55,6 +55,12 @@ and retention semantics are in `docs/design.md`.
   folds earlier digests in, plus a transcript pointer for bounded recall.
 - **Explicit compaction.** `cache_compact` requests a compaction for the next
   settled boundary; call `pre_cache` once first.
+- **Context notice.** After each response, the model receives one hidden line
+  with pi's reported context usage and a reminder that pi-cache handles
+  context automatically, so it should not estimate usage or cut work short.
+  A line that repeats the last one is skipped, as are aborted responses and
+  midterm-compaction turns. Turn it off with `PI_CACHE_CONTEXT_NOTICE=0` or
+  `/cache-settings`.
 
 The cache TTL that drives the idle trigger and the pressure ramp uses pi's
 `promptCache` tier when the model declares one, else a provider-aware
@@ -93,9 +99,9 @@ time, and no prompts or session content leave the machine.
 Cache-favoring request transforms are ON by default; the per-request
 long-retention override, shared OpenAI cache key, and forced warming are
 opt-in. Disable any feature with its `PI_CACHE_*` env var (see
-`src/constants.ts`) or with the `/cache-settings` switch (which
-persists to pi-cache's owned
-`~/.pi/agent/.pi-cache/settings.json`; a set env var pins its row).
+`src/constants.ts`) or with the `/cache-settings` switch (which persists
+to the `piCache` section of pi's `settings.json`; a set env var pins its
+row).
 `/cache-settings restore` — or the view's **Restore default
 configuration** action — deletes the stored overrides and returns every
 option to its built-in default; env-pinned rows keep the env value.

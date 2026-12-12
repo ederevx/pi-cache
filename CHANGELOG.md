@@ -5,6 +5,14 @@ git tag, and the `version` in `package.json` matches the newest tag.
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-12
+
+### Fixed
+
+- The README describes the default-on context notice in "How it works" and
+  points `/cache-settings` storage at the `piCache` section of pi's
+  `settings.json` instead of the retired flat file. No behavior change.
+
 ## [0.22.0] - 2026-12-11
 
 ### Added
