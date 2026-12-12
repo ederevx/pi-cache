@@ -5,6 +5,16 @@ git tag, and the `version` in `package.json` matches the newest tag.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-11
+
+### Added
+
+- After each response pi-cache appends one model-visible notice with pi's
+  reported context usage and a reminder that prompt caching and compaction
+  are handled automatically. It is skipped when the rounded usage has not
+  changed, on aborted or errored responses, and while a midterm compaction
+  runs. `PI_CACHE_CONTEXT_NOTICE=0` turns it off.
+
 ## [0.20.9] - 2026-12-05
 
 ### Fixed
