@@ -175,31 +175,37 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
   // A flag edit reaches the controller that owns it as well as the store,
   // so the running session behaves as the next one will. Numeric options
   // without a live setter are saved for the next load.
-  const applyLive = (id: string, on: boolean): void => {
+  const applyLive = (id: string, on: boolean): boolean => {
     switch (id) {
-      case "telemetry": ledger.setEnabled(on); break;
-      case "dedupTools": normalizer.setDedupTools(on); break;
-      case "anchor": anchor.setEnabled(on); break;
-      case "retentionOverride": retention.setEnabled(on); break;
-      case "canonicalize": canonicalizer.setEnabled(on); break;
-      case "sharedKey": cacheKey.setEnabled(on); break;
-      case "forceWarm": warmingPolicy.setEnabled(on); break;
-      case "missDiagnosis": cacheSettings.setMissDiagnosisEnabled(on); break;
-      case "advisory": advisor.setEnabled(on); break;
-      case "autoCompact": autocompact.setEnabled(on); break;
-      case "midterm": autocompact.setMidtermEnabled(on); break;
+      case "telemetry": ledger.setEnabled(on); return true;
+      case "dedupTools": normalizer.setDedupTools(on); return true;
+      case "anchor": anchor.setEnabled(on); return true;
+      case "retentionOverride": retention.setEnabled(on); return true;
+      case "canonicalize": canonicalizer.setEnabled(on); return true;
+      case "sharedKey": cacheKey.setEnabled(on); return true;
+      case "forceWarm": warmingPolicy.setEnabled(on); return true;
+      case "missDiagnosis": cacheSettings.setMissDiagnosisEnabled(on); return true;
+      case "advisory": advisor.setEnabled(on); return true;
+      case "autoCompact": autocompact.setEnabled(on); return true;
+      case "midterm": autocompact.setMidtermEnabled(on); return true;
       case "fastCompaction":
         fastcompact.setEnabled(on);
         autocompact.setCacheNeutral(on);
-        break;
-      case "fastDigest": fastcompact.setDigestEnabled(on); break;
-      case "fastBranchSummary": fastcompact.setBranchEnabled(on); break;
+        return true;
+      case "fastDigest": fastcompact.setDigestEnabled(on); return true;
+      case "fastBranchSummary": fastcompact.setBranchEnabled(on); return true;
+    }
+    return false;
+  };
+  // A restore from inside the dock clears the store, then re-reads every row
+  // (pins included) into the controllers of the running session.
+  const reapply = (): void => {
+    for (const id of cacheSettings.ids()) {
+      const value = cacheSettings.resolve(id);
+      if (typeof value === "boolean") applyLive(id, value);
     }
   };
-  const applyDefault = (id: string): void => {
-    if (cacheSettings.defaultValue(id) === true) applyLive(id, true);
-    else if (cacheSettings.defaultValue(id) === false) applyLive(id, false);
-  };
+  cacheSettings.onRestore(reapply);
 
   const warming = new WarmingObserver({
     // Each newly confirmed warm refresh becomes a ledger row flagged
@@ -220,7 +226,7 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
     url: opts.modelParamsUrl,
     maxAgeMs: opts.modelParamsMaxAgeSeconds * 1000,
     retryMs: opts.modelParamsRetrySeconds * 1000,
-    timeoutMs: opts.modelParamsTimeoutMs,
+    timeoutMs: opts.modelParamsTimeoutSeconds * 1000, // AbortSignal.timeout takes ms.
   });
   const modelTtl = new ModelTtl(opts.cacheTtlProfiles);
 
@@ -624,7 +630,6 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
         const argument = typeof args === "string" ? args.trim().toLowerCase() : "";
         if (argument === "restore" || argument === "reset") {
           cacheSettings.restore((message, kind) => ctx.ui?.notify?.(message, kind));
-          for (const id of cacheSettings.ids()) applyDefault(id);
           ctx.ui?.notify?.("pi-cache: restored default configuration " +
             "(stored overrides cleared; environment-pinned rows still win)", "info");
           return;
@@ -636,15 +641,15 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
             return;
           }
           const on = value === "true";
-          applyLive(id, on);
+          const live = (value === "true" || value === "false")
+            && applyLive(id, on);
           ctx.ui?.notify?.(
-            `pi-cache: ${result.label} ${value} (saved` +
-            (id === "missDiagnosis" || value === "true" || value === "false"
-              ? "" : "; applies on next load") + ")",
-            "info");
+            `pi-cache: ${result.label} ${value} ` +
+            `(saved${live ? "" : "; applies on next load"})`, "info");
         });
-      } catch {
-        console.error("pi-cache: could not render settings");
+      } catch (err) {
+        console.error("pi-cache: could not render settings: " +
+          (err instanceof Error ? err.message : String(err)));
       }
     },
   });

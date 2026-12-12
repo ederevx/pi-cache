@@ -71,7 +71,7 @@ test("constants: default options", () => withAgentDir(() => {
   assertEq(opts.backupMaxMb, 32);
   assertEq(opts.modelParamsMaxAgeSeconds, 300);
   assertEq(opts.modelParamsRetrySeconds, 60);
-  assertEq(opts.modelParamsTimeoutMs, 5000);
+  assertEq(opts.modelParamsTimeoutSeconds, 5);
   assertEq(opts.modelParamsMaxModels, 5000);
   assertEq(opts.cacheTtlProfiles.length, 6);
   assertEq(opts.pressureDegradeFull, 0.85);
@@ -143,12 +143,14 @@ test("constants: legacy ms, minutes and days variables convert", () => withAgent
     PI_CACHE_MODEL_PARAMS_RETRY_MS: "2000",
     PI_CACHE_PRESSURE_DEGRADE_HALF_LIFE_MINUTES: "30",
     PI_CACHE_LEDGER_BACKUP_TTL_DAYS: "2",
+    PI_CACHE_MODEL_PARAMS_TIMEOUT_MS: "2500",
   }, () => {
     const opts = loadOptions();
     assertEq(opts.modelParamsMaxAgeSeconds, 1);
     assertEq(opts.modelParamsRetrySeconds, 2);
     assertEq(opts.pressureDegradeHalfLifeSeconds, 1800);
     assertEq(opts.backupTtlSeconds, 172800);
+    assertEq(opts.modelParamsTimeoutSeconds, 3, "legacy ms rounds up");
   });
   withEnv({
     PI_CACHE_MODEL_PARAMS_MAX_AGE_SECONDS: "42",
@@ -168,8 +170,8 @@ test("constants: an empty or invalid variable is ignored", () => withAgentDir(()
 }));
 
 test("constants: an out-of-range number falls back to the declared default", () => withAgentDir(() => {
-  withEnv({ PI_CACHE_MODEL_PARAMS_TIMEOUT_MS: "2147483648" }, () => {
-    assertEq(loadOptions().modelParamsTimeoutMs, 5000);
+  withEnv({ PI_CACHE_MODEL_PARAMS_TIMEOUT_SECONDS: "2147484" }, () => {
+    assertEq(loadOptions().modelParamsTimeoutSeconds, 5);
   });
   withEnv({ PI_CACHE_PRESSURE_COLD_FLOOR: "2" }, () => {
     assertEq(loadOptions().pressureColdFloor, 0.2);
@@ -179,12 +181,12 @@ test("constants: an out-of-range number falls back to the declared default", () 
 test("constants: the model-parameter endpoint and TTL table are deployment inputs", () => withAgentDir(() => {
   withEnv({
     PI_CACHE_MODEL_PARAMS_URL: " https://pricing.example.com/models ",
-    PI_CACHE_MODEL_PARAMS_TIMEOUT_MS: "3000",
+    PI_CACHE_MODEL_PARAMS_TIMEOUT_SECONDS: "3",
     PI_CACHE_MODEL_PARAMS_MAX_MODELS: "10",
   }, () => {
     const opts = loadOptions();
     assertEq(opts.modelParamsUrl, "https://pricing.example.com/models");
-    assertEq(opts.modelParamsTimeoutMs, 3000);
+    assertEq(opts.modelParamsTimeoutSeconds, 3);
     assertEq(opts.modelParamsMaxModels, 10);
   });
   withEnv({ PI_CACHE_TTL_PROFILES: "" }, () => {
@@ -199,8 +201,8 @@ test("constants: PI_CACHE_RETENTION=long selects the long tier", () => withAgent
   withEnv({ PI_CACHE_RETENTION: "long" }, () => {
     assertEq(loadOptions().cacheRetentionLong, true);
   });
-  withEnv({ PI_CACHE_RETENTION: "off" }, () => {
-    assertEq(loadOptions().cacheRetentionLong, false);
+  withEnv({ PI_CACHE_RETENTION: "short" }, () => {
+    assertEq(loadOptions().cacheRetentionLong, false, "only long selects it");
   });
 }));
 

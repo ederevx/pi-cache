@@ -78,6 +78,7 @@ import "./kept-window.test.ts";
 import "./midterm.test.ts";
 import "./miss-classifier.test.ts";
 import "./settings.test.ts";
+import "./settings-kit.test.ts";
 import "./settings-reconciler.test.ts";
 import "./stats.test.ts";
 import "./calibration.test.ts";

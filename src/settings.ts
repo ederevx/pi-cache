@@ -26,6 +26,23 @@ import { FeatureSwitch } from "./feature-switch.ts";
 
 export type { SettingsChange } from "../lib/settings-kit/types.ts";
 
+/** The kit presenter, with one hook that runs after a restore clears the
+ *  store so the running session follows the rows the view now shows. */
+class CachePresenter extends SettingsPresenter {
+	constructor(
+		file: ConstructorParameters<typeof SettingsPresenter>[0],
+		store: SettingsStore,
+		private readonly afterRestore: () => void,
+	) {
+		super(file, store);
+	}
+
+	override restoreDefaults(notify?: Notify): void {
+		super.restoreDefaults(notify);
+		this.afterRestore();
+	}
+}
+
 export class CacheSettings {
   static readonly NAMESPACE = "piCache";
   private static readonly DECLARATIONS = DeclarationFile.load(
@@ -41,14 +58,16 @@ export class CacheSettings {
   );
 
   readonly store: SettingsStore;
-  readonly presenter: SettingsPresenter;
+  readonly presenter: CachePresenter;
   private readonly missDiagnosis: FeatureSwitch;
+  private restoreHook: () => void = () => {};
 
   constructor() {
     this.store = new SettingsStore(CacheSettings.NAMESPACE,
       CacheSettings.DECLARATIONS.settings);
     CacheSettings.migrate(this.store);
-    this.presenter = new SettingsPresenter(CacheSettings.DECLARATIONS, this.store);
+    this.presenter = new CachePresenter(CacheSettings.DECLARATIONS, this.store,
+      () => this.restoreHook());
     this.missDiagnosis = new FeatureSwitch(
       this.flag("missDiagnosis"));
   }
@@ -95,6 +114,11 @@ export class CacheSettings {
 
   apply(id: string, value: string): ApplyResult {
     return this.presenter.apply(id, value);
+  }
+
+  /** Run after a restore clears the store, from either restore path. */
+  onRestore(hook: () => void): void {
+    this.restoreHook = hook;
   }
 
   /** Delete the piCache section, keeping every other namespace. */

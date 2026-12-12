@@ -83,7 +83,8 @@ tagged with the endpoint that produced it so a changed endpoint never
 applies another service's prices, and is used only when the endpoint is
 inaccessible. `PI_CACHE_MODEL_PARAMS_MAX_AGE_SECONDS`, `_RETRY_SECONDS` (the retired
 `_MAX_AGE_MS` and `_RETRY_MS` spellings still convert),
-`_TIMEOUT_MS`, and `_MAX_MODELS` tune the poll. Polling is edge-cached
+`_TIMEOUT_SECONDS` (the retired `_TIMEOUT_MS` converts), and `_MAX_MODELS`
+tune the poll. Polling is edge-cached
 (about once per 2 minutes has value), one request is in-flight at a
 time, and no prompts or session content leave the machine.
 
@@ -122,7 +123,7 @@ option to its built-in default; env-pinned rows keep the env value.
 ## Settings
 
 `/cache-settings` is pi's two-column settings view over one declaration
-(`settings-declaration.json`). Every tunable is a row: the 17 switches and
+(`settings-declaration.json`). Every tunable is a row: the 16 switches and
 four root numbers are listed first, and **Ledger and backups**, **Model
 catalog** and **Compaction pressure** open as submenus. Each label carries its
 unit (`(s)`, `(tokens)`, `(fraction)`, `(entries)`), and every row shows the
@@ -132,7 +133,10 @@ overrides it.
 Values are stored under `piCache` in pi's `settings.json`; the environment
 wins and marks a row read-only. A retired `.pi-cache/settings.json` migrates
 once into that section and is renamed `settings.json.migrated`. The last row
-restores every declared default and leaves other namespaces intact.
+restores every declared default, re-reads the rows into the running session,
+and leaves other namespaces intact. `PI_CACHE_RETENTION` is pi-ai's own
+variable: pi-cache mirrors `=long` read-only for its budget and offers no row
+for it.
 
 The cache-lifetime table (`PI_CACHE_TTL_PROFILES`), the paths
 (`PI_CACHE_LEDGER`, `PI_CACHE_BACKUP_DIR`, `PI_CACHE_MODEL_PARAMS`) and the

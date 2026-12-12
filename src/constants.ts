@@ -76,8 +76,8 @@ export interface PiCacheOptions {
   modelParamsMaxAgeSeconds: number;
   /** Minimum gap between failed re-pull attempts (seconds). */
   modelParamsRetrySeconds: number;
-  /** Model-list fetch abort timeout (ms, the unit fetch and Node use). */
-  modelParamsTimeoutMs: number;
+  /** Model-list fetch abort timeout (seconds; fetch converts to ms). */
+  modelParamsTimeoutSeconds: number;
   /** Maximum valid model entries loaded from the persisted snapshot. */
   modelParamsMaxModels: number;
   /** Provider cache-lifetime profiles, first matching substring wins. */
@@ -176,10 +176,12 @@ export class OptionsLoader {
       modelParamsUrl: (this.env["PI_CACHE_MODEL_PARAMS_URL"] ?? DEFAULT_MODEL_PARAMS_URL).trim(),
       modelParamsMaxAgeSeconds: number("modelParamsMaxAgeSeconds"),
       modelParamsRetrySeconds: number("modelParamsRetrySeconds"),
-      modelParamsTimeoutMs: number("modelParamsTimeoutMs"),
+      modelParamsTimeoutSeconds: number("modelParamsTimeoutSeconds"),
       modelParamsMaxModels: number("modelParamsMaxModels"),
       cacheTtlProfiles: this.ttlProfiles(),
-      cacheRetentionLong: flag("cacheRetentionLong"),
+      // pi-ai owns this variable and reads exactly "long"; pi-cache only
+      // mirrors that tier for its own budget, so it is not a settings row.
+      cacheRetentionLong: this.env["PI_CACHE_RETENTION"] === "long",
       fastCompaction: flag("fastCompaction"),
       fastBranchSummary: flag("fastBranchSummary"),
       fastDigest: flag("fastDigest"),

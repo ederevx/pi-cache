@@ -214,19 +214,6 @@
       ]
     },
     {
-      "id": "cacheRetentionLong",
-      "label": "Long cache retention",
-      "description": "Select the long provider cache tier (PI_CACHE_RETENTION=long)",
-      "kind": "flag",
-      "default": false,
-      "env": [
-        {
-          "name": "PI_CACHE_RETENTION"
-        }
-      ],
-      "envMode": "off-word"
-    },
-    {
       "id": "cooldownSeconds",
       "label": "Cooldown (s)",
       "description": "Minimum seconds between automatic compactions",
@@ -383,17 +370,21 @@
       "group": "modelCatalog"
     },
     {
-      "id": "modelParamsTimeoutMs",
-      "label": "Model catalog timeout (ms)",
-      "description": "Model-list fetch abort timeout in milliseconds, the unit fetch and Node timers use",
+      "id": "modelParamsTimeoutSeconds",
+      "label": "Model catalog timeout (s)",
+      "description": "Model-list fetch abort timeout; the fetch converts it to the milliseconds AbortSignal.timeout takes",
       "kind": "number",
-      "default": 5000,
+      "default": 5,
       "integer": true,
       "min": 1,
-      "max": 2147483647,
+      "max": 2147483,
       "env": [
         {
-          "name": "PI_CACHE_MODEL_PARAMS_TIMEOUT_MS"
+          "name": "PI_CACHE_MODEL_PARAMS_TIMEOUT_SECONDS"
+        },
+        {
+          "name": "PI_CACHE_MODEL_PARAMS_TIMEOUT_MS",
+          "convert": "secondsFromMs"
         }
       ],
       "group": "modelCatalog"
