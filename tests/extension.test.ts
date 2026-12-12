@@ -23,7 +23,7 @@ import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
 
 /** A mid-run turn: a tiny user prompt, a recent assistant tool call huge
  *  enough to cross pi's keep-recent budget, and its tool result. */
-function toolTurnProjection() {
+function toolTurnEntries() {
   const stamp = (i: number) => new Date(1700000000000 + i * 1000).toISOString();
   const entries = [
     {
@@ -60,7 +60,11 @@ function toolTurnProjection() {
       },
     },
   ];
-  return buildSessionProjection(entries as never);
+  return entries;
+}
+
+function toolTurnProjection() {
+  return buildSessionProjection(toolTurnEntries() as never);
 }
 
 type Handler = (event: unknown, ctx: unknown) => Promise<unknown> | unknown;
@@ -198,22 +202,29 @@ test("extension: midterm fires at a turn boundary only at saturated half-full co
         buildSessionProjection: () => toolTurnProjection(),
       },
     });
-    const results = await pi.emit("turn_end", { turnIndex: 1, toolResults: [{}] }, saturated.ctx);
+    const prior = { type: "custom", customType: "other-ext", data: { n: 1 } };
+    const results = await pi.emit(
+      "turn_end",
+      { turnIndex: 1, toolResults: [{}], entries: [prior], continue: false },
+      saturated.ctx,
+    );
     assertEq(saturated.compactCalls.length, 0, "draft path never calls ctx.compact");
     const boundary = results[0] as
       | {
-          entries?: Array<{ type: string; summary: string; firstKeptEntryId: string }>;
+          entries?: Array<{ type: string; summary?: string; firstKeptEntryId?: string }>;
           continue?: boolean;
         }
       | undefined;
     assertEq(boundary?.continue, true, "requests continuation");
-    assertEq(boundary?.entries?.[0]?.type, "compaction", "proposes a compaction entry");
-    assertEq(boundary?.entries?.[0]?.firstKeptEntryId, "e2", "keeps pi's cut point");
+    assertEq(boundary?.entries?.length, 2, "keeps the prior entry and adds the draft");
+    assertEq(boundary?.entries?.[0], prior as never, "prior entry survives first, unchanged");
+    const draft = boundary?.entries?.[1];
+    assertEq(draft?.type, "compaction", "the compaction draft is last");
+    assertEq(draft?.firstKeptEntryId, "e2", "keeps pi's cut point");
     assert(
-      (boundary?.entries?.[0]?.summary ?? "").startsWith(FAST_SUMMARY_STUB),
+      (draft?.summary ?? "").startsWith(FAST_SUMMARY_STUB),
       "uses the fast summary",
     );
-    assertEq(boundary?.entries?.length, 1, "midterm returns only its draft");
     const afterMidterm = await pi.emit("turn_end", { turnIndex: 2 }, below.ctx);
     const notice = (afterMidterm[0] as { entries?: Array<{ customType?: string }> } | undefined)
       ?.entries?.[0];
@@ -221,6 +232,92 @@ test("extension: midterm fires at a turn boundary only at saturated half-full co
   } finally {
     unsetEnv(PI_CACHE_KEYS);
   }
+});
+
+test("extension: run-ending midterm keeps prior entries and leaves continue unset", async () => {
+  const root = join(scratchDir(), "midterm-run-end");
+  mkdirSync(root, { recursive: true });
+  setEnv({
+    PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
+    PI_CACHE_FAST_COMPACT: "1",
+  });
+  try {
+    const { default: factory } = await import("../src/index.ts");
+    const pi = new MockPi();
+    factory(pi as never);
+    await pi.emit(
+      "message_end",
+      {
+        message: {
+          role: "assistant",
+          usage: { input: 1000, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 1001 },
+        },
+      },
+      { model: { id: "m1" } },
+    );
+    await waitFor(() => existsSync(join(root, "ledger.jsonl")), "ledger persisted");
+    const saturated = makeCtx({
+      model: { cost: { input: 0.8, cacheRead: 0.2, cacheWrite: 0 } },
+      getContextUsage: () => ({ percent: 50, tokens: 50_000, contextWindow: 100_000 }),
+      sessionManager: {
+        getSessionId: () => "sess1",
+        getSessionFile: () => "/x/s1.jsonl",
+        buildSessionProjection: () => toolTurnProjection(),
+      },
+    });
+    const a = { type: "custom", customType: "other-ext", data: { n: 1 } };
+    const b = { type: "custom_message", customType: "other-ext", content: "x", display: false };
+    const results = await pi.emit(
+      "turn_end",
+      { turnIndex: 1, toolResults: [], entries: [a, b], continue: true },
+      saturated.ctx,
+    );
+    const boundary = results[0] as
+      | { entries?: Array<{ type: string }>; continue?: boolean }
+      | undefined;
+    assertEq(boundary?.entries?.length, 3, "both prior entries kept plus the draft");
+    assertEq(boundary?.entries?.[0], a as never, "first prior entry in order");
+    assertEq(boundary?.entries?.[1], b as never, "second prior entry in order");
+    assertEq(boundary?.entries?.[2]?.type, "compaction", "the compaction draft is last");
+    assert(
+      boundary !== undefined && !("continue" in boundary),
+      "continue is absent so an earlier handler's request stands",
+    );
+  } finally {
+    unsetEnv(PI_CACHE_KEYS);
+  }
+});
+
+test("extension: a compaction draft appended last keeps earlier boundary entries in context", () => {
+  const base = toolTurnEntries();
+  const stamp = new Date(1700000010000).toISOString();
+  const x = {
+    type: "custom",
+    id: "x1",
+    parentId: "e3",
+    timestamp: stamp,
+    customType: "other-ext",
+    data: {},
+  };
+  const c = {
+    type: "compaction",
+    id: "c1",
+    parentId: "x1",
+    timestamp: stamp,
+    summary: FAST_SUMMARY_STUB,
+    firstKeptEntryId: "e2",
+    tokensBefore: 50_000,
+  };
+  const projection = buildSessionProjection([...base, x, c] as never, "c1");
+  const ids = (projection.entries as Array<{ sourceEntry: { id: string } }>).map(
+    (entry) => entry.sourceEntry.id,
+  );
+  assertEq(
+    ids.join(","),
+    "c1,e2,e3,x1",
+    "compaction first, kept range from firstKeptEntryId, earlier draft retained",
+  );
 });
 
 test("extension: midterm falls back to the aborting request without fast compaction", async () => {

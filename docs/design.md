@@ -245,8 +245,12 @@ compaction is on, makes the compaction itself prefix-stable:
    long agentic run can compact
    without waiting to settle (`PI_CACHE_MIDTERM`). It returns a boundary
    `compaction` draft (built by `src/midterm.ts` + `src/midterm-cut.ts`)
-   plus `continue: true`, so pi applies the compaction and continues the
-   run instead of aborting it; the draft reuses the fast summary, and
+   appended after any entries earlier `turn_end` handlers accumulated (pi
+   replaces the boundary list with each handler's result, and the draft must
+   be newest on the path), with `continue: true` on a turn that has tool
+   results (a turn that ends the run commits the draft and leaves `continue`
+   unset), so pi applies the compaction and continues the run instead of
+   aborting it; the draft reuses the fast summary, and
    without fast compaction the point falls back to the aborting
    `ctx.compact()` request. A warm-cache coldness floor applies first (a
    model summarizer must not run mid-warm-cache); fast compaction relaxes
@@ -314,8 +318,9 @@ Feasibility confirmed against the pi 0.86 extension API:
 (`void`) but its `onComplete`/`onError` callbacks let an `input` handler
 await it; it aborts a live run, so it is only ever called from an idle
 point. The strictly gated `turn_end` midterm point (saturated pressure
-and a half-full window) instead returns a boundary `compaction` draft
-with `continue: true`, which pi applies and then resumes the run; only
+and a half-full window) instead returns a boundary `compaction` draft,
+appended after earlier handlers' boundary entries, with `continue: true`
+on tool-result turns, which pi applies and then resumes the run; only
 the no-fast-compaction fallback still calls `ctx.compact()` there.
 Compaction summaries are cache-transparent
 (`cacheRetention:"none"`, fresh routing session), so the trigger only

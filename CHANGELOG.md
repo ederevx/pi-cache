@@ -5,6 +5,15 @@ git tag, and the `version` in `package.json` matches the newest tag.
 
 ## [Unreleased]
 
+## [0.22.2] - 2026-12-12
+
+### Fixed
+
+- The midterm compaction at `turn_end` keeps the boundary entries earlier
+  extensions contributed instead of replacing them with its own draft. The
+  draft is appended last, and a turn that ends the run leaves another
+  extension's continuation request in place.
+
 ## [0.22.1] - 2026-12-12
 
 ### Fixed

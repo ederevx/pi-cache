@@ -442,12 +442,18 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
         } catch {
           /* telemetry only */
         }
-        // A turn with tool results is mid-run: the compacted tail ends on a
-        // tool result, so pi can run the next assistant request. A turn that
-        // ends the run still commits the draft but asks for no continuation.
+        // Boundary handlers replace pi's accumulated entries, so keep what
+        // earlier handlers contributed and append the draft last: the
+        // compaction becomes the newest on the leaf path and its kept range
+        // (from firstKeptEntryId) still covers those entries. A turn with
+        // tool results is mid-run: the compacted tail ends on a tool result,
+        // so pi can run the next assistant request. A turn that ends the run
+        // still commits the draft and leaves `continue` unset, so an earlier
+        // handler's request stands.
+        const entries = [...(event.entries ?? []), draft];
         return (event.toolResults?.length ?? 0) > 0
-          ? { entries: [draft], continue: true }
-          : { entries: [draft] };
+          ? { entries, continue: true }
+          : { entries };
       }
     } catch {
       /* bookkeeping only */
