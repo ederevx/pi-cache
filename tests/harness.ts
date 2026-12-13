@@ -18,24 +18,41 @@ interface TestCase {
   fn: TestFn;
 }
 
+/** A case that did not run to a verdict, and why. */
+export interface Skipped {
+  name: string;
+  reason: string;
+  kind: "unsupported" | "blocked";
+  executed: boolean;
+}
+
+/** What one file reports to the kit's worker. */
+export interface Report {
+  ran: number;
+  passed: number;
+  failed: string[];
+  skipped: Skipped[];
+}
+
 class TestRegistry {
   private readonly cases: TestCase[] = [];
-  private passed = 0;
-  private readonly failures: string[] = [];
 
   register(name: string, fn: TestFn): void {
     this.cases.push({ name, fn });
   }
 
-  async runAll(): Promise<void> {
+  async runAll(): Promise<Report> {
+    let passed = 0;
+    const failed: string[] = [];
+    const skipped: Skipped[] = [];
     for (const testCase of this.cases) {
       const started = Date.now();
       try {
         await testCase.fn();
-        this.passed++;
+        passed++;
         console.log(`  ok   ${testCase.name} (${Date.now() - started}ms)`);
       } catch (error) {
-        this.failures.push(testCase.name);
+        failed.push(testCase.name);
         console.error(`  FAIL ${testCase.name}`);
         console.error(
           `       ${error instanceof Error ? error.stack ?? error.message : String(error)}`,
@@ -43,14 +60,12 @@ class TestRegistry {
       }
     }
     const total = this.cases.length;
-    console.log(`\n${this.passed}/${total} passed`);
-    if (this.failures.length > 0) {
-      console.error(`Failed: ${this.failures.join(", ")}`);
+    console.log(`\n${passed}/${total} passed`);
+    if (failed.length > 0) {
+      console.error(`Failed: ${failed.join(", ")}`);
     }
-  }
-
-  get failed(): number {
-    return this.failures.length;
+    const executed = skipped.filter((record) => record.executed).length;
+    return { ran: passed + failed.length + executed, passed, failed, skipped };
   }
 }
 
@@ -118,7 +133,7 @@ export function scratchDir(): string {
   return scratchRoot;
 }
 
-/** Remove the run's scratch root. */
+/** Remove the run's scratch root; the kit's file worker calls this after the cases settle. */
 export function cleanupScratch(): void {
   if (scratchRoot !== undefined) {
     rmSync(scratchRoot, { recursive: true, force: true });

@@ -187,9 +187,9 @@ temp files.
 
 - `src/` — extension wiring and implementation modules
 - `tests/` — zero-dependency validation + OOP/format lint suite
-  (`tests/run.ts`, `tests/oop_lint.py`, `tests/link_guard.py`, per-module
-  tests, the installer guard's cases, the installer round-trip, and the
-  mock-pi wiring test)
+  (`tests/run.py` on the pinned `tests/kit`, `tests/oop_lint.py`,
+  `tests/link_guard.py`, per-module tests, the installer guard's cases, the
+  installer round-trip, and the mock-pi wiring test)
 
 Set these variables to the versions in the pi installation being tested,
 then run the suite from the repo root:
@@ -203,7 +203,7 @@ then run the suite from the repo root:
       "@earendil-works/pi-ai@$PI_AI_VERSION" \
       "@earendil-works/pi-tui@$PI_TUI_VERSION" \
       "typebox@$TYPEBOX_VERSION"
-    node --experimental-strip-types --experimental-transform-types tests/run.ts
+    python3 tests/run.py
 
 Use the versions from the deployed packages' `package.json` files, including
 their transitive `typebox` version. Confirm that the installed packages are

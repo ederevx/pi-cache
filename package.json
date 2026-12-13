@@ -44,7 +44,7 @@
   },
   "scripts": {
     "postinstall": "node scripts/postinstall.mjs",
-    "test": "node --experimental-strip-types --experimental-transform-types tests/run.ts"
+    "test": "python3 tests/run.py"
   },
   "files": [
     "src/",

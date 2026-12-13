@@ -1,0 +1,37 @@
+# The Node suite, in its established order. Every .ts file in this directory
+# is listed - kit/manifest.py refuses one that is missing - so harness.ts is
+# declared here; tests/run.py runs only the .test.ts files.
+harness.ts
+constants.test.ts
+digest.test.ts
+ledger.test.ts
+backup-store.test.ts
+normalizer.test.ts
+pre-cache.test.ts
+cache-compact.test.ts
+temp-sweep.test.ts
+advisor.test.ts
+signals.test.ts
+model-params.test.ts
+warming.test.ts
+breakpoint-anchor.test.ts
+retention.test.ts
+canonicalizer.test.ts
+cache-key.test.ts
+trigger.test.ts
+autocompact.test.ts
+economics.test.ts
+context-degradation.test.ts
+context-age.test.ts
+pressure.test.ts
+fastcompact.test.ts
+kept-window.test.ts
+midterm.test.ts
+miss-classifier.test.ts
+settings.test.ts
+settings-kit.test.ts
+settings-reconciler.test.ts
+stats.test.ts
+calibration.test.ts
+context-notice.test.ts
+extension.test.ts
