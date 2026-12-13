@@ -131,18 +131,15 @@ class TestEntry:
         """This invocation's exit status."""
         try:
             verify.verify(self.kit)
-            steps = self.plan()
-        except verify.KitDamaged as error:
+            settings = configuration.Configuration.from_environment()
+            steps = self.plan(settings)
+        except (verify.KitDamaged, manifest.ManifestError) as error:
             print("refused: %s" % (error,), file=sys.stderr)
             return 2
-        except manifest.ManifestError as error:
-            print("refused: %s" % (error,), file=sys.stderr)
-            return 2
-        return self.execute(steps)
+        return self.execute(steps, settings)
 
-    def plan(self):
+    def plan(self, settings):
         """Every step, in the order the run reports it."""
-        settings = configuration.Configuration.from_environment()
         names = [name for name in self.declared()
                  if name.endswith(typescript.SUFFIX)]
         suite = typescript.TypeScriptSuite(
@@ -170,9 +167,8 @@ class TestEntry:
                          cwd=self.root, timeout_seconds=settings.timeout)
         return CommandStep(name, (job,))
 
-    def execute(self, steps):
+    def execute(self, steps, settings):
         """Run one queue of every step's jobs, report it, and clean up."""
-        settings = configuration.Configuration.from_environment()
         os.makedirs(self.scratch_parent, exist_ok=True)
         scratch = tempfile.mkdtemp(prefix="pi-cache-run-",
                                    dir=self.scratch_parent)
@@ -186,10 +182,15 @@ class TestEntry:
             ok = self.report(steps, slices, outcomes)
         finally:
             problems = self.release(process, outcomes)
-            shutil.rmtree(scratch, ignore_errors=True)
+            if not problems:
+                try:
+                    shutil.rmtree(scratch)
+                except OSError as error:
+                    problems.append("%s: %s" % (scratch, error))
         for problem in problems:
             print("FAIL cleanup: " + problem, file=sys.stderr)
         if problems:
+            print("scratch left at " + scratch, file=sys.stderr)
             return 1
         print("every step passed on this host" if ok else "suite failed")
         return 0 if ok else 1

@@ -1,8 +1,8 @@
 /**
  * pi-cache — minimal zero-dependency test harness.
  *
- * One responsibility: register named tests, run them sequentially, report
- * pass/fail with a non-zero exit on failure, and own the per-run scratch
+ * One responsibility: register named tests, run them sequentially, and
+ * report the counts the kit's worker reads, owning each file job's scratch
  * root (always under ~/.tmp per the machine's shared rules — never /tmp).
  * No module-global mutable state outside this registry object.
  */
@@ -121,7 +121,7 @@ export function assertJsonLine(line: string): Record<string, unknown> {
   return parsed;
 }
 
-/** One scratch root for the whole run, under ~/.tmp (never /tmp). */
+/** One scratch root per file job, under ~/.tmp (never /tmp). */
 let scratchRoot: string | undefined;
 
 export function scratchDir(): string {
