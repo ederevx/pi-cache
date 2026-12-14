@@ -1,3 +1,4 @@
 /tests/kit/** -text
 /tests/kit.sha256 -text
 /lib/settings-kit/** -text
+*.sh text eol=lf
