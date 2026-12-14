@@ -12,7 +12,8 @@ never starts more test processes than this host has processors, and
 PI_TEST_JOBS lowers that ceiling.
 
 Exit codes: 0 every step and every case passed; 1 a step, a case or a
-cleanup failed; 2 the kit or the manifest was refused before any job ran.
+cleanup failed; 2 a required input or interpreter was refused before any
+job ran.
 """
 
 import os
@@ -35,6 +36,10 @@ from kit import typescript  # noqa: E402
 
 MANIFEST = "manifest.txt"
 HARNESS = "harness.ts"
+
+
+class MissingInterpreter(Exception):
+    """A required interpreter could not be resolved while planning."""
 
 
 @dataclass(frozen=True)
@@ -133,7 +138,8 @@ class TestEntry:
             verify.verify(self.kit)
             settings = configuration.Configuration.from_environment()
             steps = self.plan(settings)
-        except (verify.KitDamaged, manifest.ManifestError) as error:
+        except (verify.KitDamaged, manifest.ManifestError,
+                MissingInterpreter) as error:
             print("refused: %s" % (error,), file=sys.stderr)
             return 2
         return self.execute(steps, settings)
@@ -142,6 +148,9 @@ class TestEntry:
         """Every step, in the order the run reports it."""
         names = [name for name in self.declared()
                  if name.endswith(typescript.SUFFIX)]
+        bash = shutil.which("bash")
+        if bash is None:
+            raise MissingInterpreter("no bash interpreter found")
         suite = typescript.TypeScriptSuite(
             self.root, os.path.join(self.tests, HARNESS), settings.timeout)
         return (
@@ -153,7 +162,7 @@ class TestEntry:
             self.command("tests/install_guard_test.py", settings,
                          (sys.executable, "tests/install_guard_test.py")),
             self.command("tests/scripts_test.sh", settings,
-                         ("bash", "tests/scripts_test.sh")),
+                         (os.path.abspath(bash), "tests/scripts_test.sh")),
         )
 
     def declared(self):
