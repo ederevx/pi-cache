@@ -5,6 +5,27 @@ git tag, and the `version` in `package.json` matches the newest tag.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-18
+
+### Added
+
+- `cache_compaction_ack` accepts an optional whole-turn `holdTurns` count.
+  A hold lifts the warning's tool gate and suppresses the midterm and settled
+  compactions for those turns; when the hold expires and compaction is still
+  due, the warning returns and blocks tools again. Holds may repeat, and a
+  hold can be requested after acknowledging. The new setting
+  `compactionWarnMaxHoldTurns` (`PI_CACHE_COMPACTION_WARN_MAX_HOLD_TURNS`,
+  default 10 turns; 0 disables hold-off) caps each hold, with a request above
+  the cap truncated and reported in the receipt; invalid or disabled hold
+  requests leave the gate armed. Idle-TTL, before-turn, explicit and pi's own
+  threshold/overflow compactions are never held.
+
+### Changed
+
+- `cache_compaction_ack` now takes the optional `holdTurns` parameter and
+  reports an `outcome` in its result details while keeping the existing
+  `acknowledged` detail.
+
 ## [0.24.0] - 2026-12-17
 
 ### Added
