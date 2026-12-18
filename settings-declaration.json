@@ -307,6 +307,20 @@
       ]
     },
     {
+      "id": "compactionWarnMaxHoldTurns",
+      "label": "Warning hold-off limit (turns)",
+      "description": "Most whole turns one answer to the compaction warning may hold automatic compaction off before the warning returns; 0 disables hold-off",
+      "kind": "number",
+      "default": 10,
+      "integer": true,
+      "min": 0,
+      "env": [
+        {
+          "name": "PI_CACHE_COMPACTION_WARN_MAX_HOLD_TURNS"
+        }
+      ]
+    },
+    {
       "id": "fastKeepRatio",
       "label": "Fast keep ratio (multiple)",
       "description": "Fast-compaction kept-window cap as a multiple of pi's keep-recent budget",

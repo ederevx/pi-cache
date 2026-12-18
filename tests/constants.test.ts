@@ -80,6 +80,7 @@ test("constants: default options", () => withAgentDir(() => {
   assertEq(opts.compactionWarning, true);
   assertEq(opts.compactionWarnProbability, 0.5);
   assertEq(opts.compactionWarnLeadTurns, 2);
+  assertEq(opts.compactionWarnMaxHoldTurns, 10, "turns");
   assert(opts.ledgerPath.endsWith(join(".pi-cache", "ledger.jsonl")));
   assert(opts.backupDir.endsWith(join(".pi-cache", "backups")));
 }));
@@ -133,6 +134,7 @@ test("constants: stored numbers keep their declared units", () => withAgentDir((
   storedSettings(dir, {
     cooldownSeconds: 90, backupTtlSeconds: 120, midtermMinPercent: 40,
     pressureDegradeHalfLifeSeconds: 600, compactionWarnLeadTurns: 3,
+    compactionWarnMaxHoldTurns: 4,
     compactionWarnProbability: 0.25,
   });
   const opts = loadOptions();
@@ -141,6 +143,7 @@ test("constants: stored numbers keep their declared units", () => withAgentDir((
   assertEq(opts.midtermMinPercent, 40);
   assertEq(opts.pressureDegradeHalfLifeSeconds, 600);
   assertEq(opts.compactionWarnLeadTurns, 3);
+  assertEq(opts.compactionWarnMaxHoldTurns, 4);
   assertEq(opts.compactionWarnProbability, 0.25);
 }));
 
@@ -188,6 +191,12 @@ test("constants: an out-of-range number falls back to the declared default", () 
   });
   withEnv({ PI_CACHE_COMPACTION_WARN_LEAD_TURNS: "-1" }, () => {
     assertEq(loadOptions().compactionWarnLeadTurns, 2);
+  });
+  withEnv({ PI_CACHE_COMPACTION_WARN_MAX_HOLD_TURNS: "-1" }, () => {
+    assertEq(loadOptions().compactionWarnMaxHoldTurns, 10);
+  });
+  withEnv({ PI_CACHE_COMPACTION_WARN_MAX_HOLD_TURNS: "2.5" }, () => {
+    assertEq(loadOptions().compactionWarnMaxHoldTurns, 10);
   });
 }));
 

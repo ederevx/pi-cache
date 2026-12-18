@@ -421,23 +421,45 @@ except `pre_cache` and `cache_compact` is blocked with a reason naming the
 tool. Acknowledging lifts the gate; the midterm compaction then runs once
 `PI_CACHE_COMPACTION_WARN_LEAD_TURNS` (default 2) full turns have elapsed,
 and the settled compaction runs once the warning was seen (or
-acknowledged) while imminence still holds, without a fresh draw. Idle-TTL,
-before-turn, explicit `cache_compact` and pi's own threshold/overflow
-compactions are not held; any completed compaction, session start, tree
-navigation, or switching the warning or auto-compaction off resets the
+acknowledged) while imminence still holds, without a fresh draw.
+
+`cache_compaction_ack` also accepts an optional `holdTurns` (whole turns,
+at least 1). A hold lifts the gate and suppresses the agent-work
+compactions (midterm and settle) for that many full turns after the holding
+turn (`turnSequence - holdTurn - 1 >= N`; idle time never counts). Each hold
+is capped by `PI_CACHE_COMPACTION_WARN_MAX_HOLD_TURNS` (default 10; 0
+disables hold-off): a request above the cap is cut down to it and the
+receipt says so, while an invalid value or a disabled hold-off leaves the
+gate armed. A hold replaces an acknowledgement, and lead turns apply again
+from scratch after the re-warning is acknowledged; a hold can also be
+requested after acknowledging. Holds may repeat. At the first `turn_end`
+where the hold has run out, the cycle resets; if compaction is still due at
+that boundary a new warning is raised and the gate re-arms, otherwise it
+returns to idle. Only what the warning already holds (midterm and settle)
+is suppressed: idle-TTL, before-turn, explicit `cache_compact` and pi's own
+threshold/overflow compactions are never delayed, so an agent cannot wedge
+compaction by holding forever. Any completed compaction, session start,
+tree navigation, or switching the warning or auto-compaction off resets the
 cycle. The state machine:
 
 ```
-IDLE ──turn_end: enabled && imminent && stop∉{aborted,error}──▶ WARNED
-WARNED ──cache_compaction_ack──▶ ACKED
-WARNED/ACKED ──compaction, session start, tree, warning/auto off──▶ IDLE
+IDLE   ──turn_end: imminent && stop∉{aborted,error}──────────▶ WARNED (entry, gate armed)
+WARNED ──tool_call cache_compaction_ack──▶ gate lifted provisionally (answered)
+WARNED ──execute, no holdTurns──────────────────────────────▶ ACKED (ackTurn)
+WARNED/ACKED ──execute holdTurns=n, n∈ℤ≥1, cap>0───────────▶ HELD (holdTurn, granted=min(n,cap))
+WARNED ──execute invalid / cap=0─────────────────────────────▶ WARNED (gate re-armed, isError)
+HELD   ──execute (any)───────────────────────────────────────▶ HELD (no change)
+HELD   ──turn_end, granted full turns elapsed──▶ IDLE ──(same turn_end, imminent)──▶ WARNED
+any    ──compaction / session_start / tree / warning off / auto off──▶ IDLE
 ```
 
-There is no deadlock: the acknowledgement, `pre_cache` and `cache_compact`
-are exempt from the warning gate, and the acknowledgement is not in
-`pre_cache`'s gated list. A text-only run still lets the settle path
-compact after the warning was seen. The warning and its gate change only
-tail entries and tool results (plus one static tool definition), so the
+`readyInRun` requires ACKED plus the lead turns. `readyAtSettle` is false
+while HELD; otherwise it keeps the previous rule (acknowledged, or the
+warning was seen). There is no deadlock: the acknowledgement, `pre_cache`
+and `cache_compact` are exempt from the warning gate, and the acknowledgement
+is not in `pre_cache`'s gated list. A text-only run still lets the settle
+path compact after the warning was seen. The warning and its gate change
+only tail entries and tool results (plus one static tool definition), so the
 cached prefix head is untouched.
 
 ### 6. Removed: affinity observation
@@ -466,7 +488,9 @@ variables (the env-var idiom common to pi extensions):
   (default true), `PI_CACHE_CONTEXT_NOTICE` (default true),
   `PI_CACHE_COMPACTION_WARNING` (default true)
 - `PI_CACHE_COMPACTION_WARN_PROBABILITY` (default 0.5),
-  `PI_CACHE_COMPACTION_WARN_LEAD_TURNS` (default 2)
+  `PI_CACHE_COMPACTION_WARN_LEAD_TURNS` (default 2),
+  `PI_CACHE_COMPACTION_WARN_MAX_HOLD_TURNS` (default 10; 0 disables
+  agent-requested hold-off)
 - Removed: `PI_CACHE_PIN_SESSION` — pi 0.87 providers key affinity on
   content (prompt_cache_key / sticky-routing headers pi-ai already
   sends), so header injection was inert; OpenAI bucket sharing is the

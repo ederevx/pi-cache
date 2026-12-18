@@ -44,8 +44,10 @@ export class PreCacheTool {
       "cache_compact queues a compaction at the next settled boundary; it never " +
         "aborts the live run, and one call per run is enough.",
       "After a [pi-cache] Compaction warning call cache_compaction_ack first (no " +
-        "pre_cache needed), then use the next turns to save what you still need; " +
-        "other tool calls are blocked until you acknowledge.",
+        "pre_cache needed): without holdTurns it acknowledges and you use the next " +
+        "turns to save what you still need; with holdTurns it holds automatic " +
+        "compaction off for that many whole turns and the warning returns " +
+        "afterwards. Other tool calls are blocked until you answer.",
       "Read live state with /cache-stats and change options with " +
         "/cache-settings; do not edit the owned settings JSON mid-session.",
       "Fast compaction replaces pi's summarizer for every compaction " +

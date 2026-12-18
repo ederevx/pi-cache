@@ -128,6 +128,8 @@ export interface PiCacheOptions {
   compactionWarnProbability: number;
   /** Full turns after the acknowledging turn before an in-run compaction. */
   compactionWarnLeadTurns: number;
+  /** Most whole turns one answer may hold the warned compaction off (0 off). */
+  compactionWarnMaxHoldTurns: number;
 }
 
 export class OptionsLoader {
@@ -214,6 +216,7 @@ export class OptionsLoader {
       compactionWarning: flag("compactionWarning"),
       compactionWarnProbability: number("compactionWarnProbability"),
       compactionWarnLeadTurns: number("compactionWarnLeadTurns"),
+      compactionWarnMaxHoldTurns: number("compactionWarnMaxHoldTurns"),
     };
   }
 

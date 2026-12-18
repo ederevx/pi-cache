@@ -62,8 +62,12 @@ and retention semantics are in `docs/design.md`.
   are blocked until it calls `cache_compaction_ack` (no `pre_cache` needed).
   An in-run compaction then waits `PI_CACHE_COMPACTION_WARN_LEAD_TURNS`
   (default 2) full turns; the settled compaction runs once the warning was
-  seen. Idle-TTL, before-turn, explicit and pi's own compactions are not
-  held. Off with `PI_CACHE_COMPACTION_WARNING=0` or `/cache-settings`.
+  seen. Instead of acknowledging, the agent may pass `holdTurns` (whole turns,
+  capped by `PI_CACHE_COMPACTION_WARN_MAX_HOLD_TURNS`, default 10; 0 disables)
+  to hold automatic compaction off; when those turns end and compaction is
+  still due, the warning returns and blocks tools again. A hold never delays
+  the idle-TTL, before-turn, explicit or pi's own compactions. Off with
+  `PI_CACHE_COMPACTION_WARNING=0` or `/cache-settings`.
 - **Context notice.** After each response, the model receives one hidden line
   with pi's reported context usage and a reminder that pi-cache handles
   context automatically, so it should not estimate usage or cut work short.
@@ -139,7 +143,7 @@ option to its built-in default; env-pinned rows keep the env value.
 
 `/cache-settings` is pi's two-column settings view over one declaration
 (`settings-declaration.json`). Every tunable is a row: the 18 switches and
-six root numbers are listed first, and **Ledger and backups**, **Model
+seven root numbers are listed first, and **Ledger and backups**, **Model
 catalog** and **Compaction pressure** open as submenus. Each label carries its
 unit (`(s)`, `(tokens)`, `(fraction)`, `(entries)`), and every row shows the
 value in effect; the default is the declared value, shown whenever nothing

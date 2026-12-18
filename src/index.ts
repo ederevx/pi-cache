@@ -51,8 +51,8 @@
  *   cache_compact            — agent-requested compaction: read the
  *                              draw-free cache state and queue one explicit
  *                              compaction at the next settled boundary
- *   cache_compaction_ack     — acknowledge a compaction warning (no
- *                              pre_cache call needed)
+ *   cache_compaction_ack     — acknowledge a compaction warning or hold it
+ *                              off for whole turns (no pre_cache call needed)
  *
  * Commands:
  *   /cache-stats             — global + session cache stats, live pressure,
@@ -183,10 +183,12 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
     pressure,
   });
   // Advance warning: an automatic compaction that follows agent work is
-  // announced at a turn boundary and held until the agent acknowledges.
+  // announced at a turn boundary and held until the agent acknowledges or
+  // asks to hold it off for whole turns.
   const warning = new CompactionWarning({
     enabled: opts.compactionWarning,
     leadTurns: opts.compactionWarnLeadTurns,
+    maxHoldTurns: opts.compactionWarnMaxHoldTurns,
     exemptTools: ["pre_cache", "cache_compact"],
     turn: () => autocompact.turnSequence,
   });

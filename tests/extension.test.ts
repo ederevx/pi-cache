@@ -143,6 +143,7 @@ const PI_CACHE_KEYS = [
   "PI_CACHE_COMPACTION_WARNING",
   "PI_CACHE_COMPACTION_WARN_PROBABILITY",
   "PI_CACHE_COMPACTION_WARN_LEAD_TURNS",
+  "PI_CACHE_COMPACTION_WARN_MAX_HOLD_TURNS",
   "PI_CACHE_AUTO_COMPACT",
   "PI_CACHE_MIDTERM",
   "PI_CACHE_IDLE_TRIGGER",
@@ -1738,6 +1739,223 @@ test("extension: session_start and disabling the warning lift the gate", async (
       offTool.some((result) => (result as { block?: boolean } | undefined)?.block === true),
       false,
       "disabled never blocks",
+    );
+  } finally {
+    unsetEnv(PI_CACHE_KEYS);
+  }
+});
+
+test("extension: a hold lifts the gate, suppresses midterm and settle, then the warning returns", async () => {
+  const root = join(scratchDir(), "compaction-warning-hold");
+  mkdirSync(root, { recursive: true });
+  setEnv({
+    PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
+    PI_CACHE_FAST_COMPACT: "1",
+    PI_CACHE_COMPACTION_WARN_LEAD_TURNS: "1",
+    PI_CACHE_COMPACTION_WARN_MAX_HOLD_TURNS: "10",
+  });
+  try {
+    const { default: factory } = await import("../src/index.ts");
+    const pi = new MockPi();
+    factory(pi as never);
+    await pi.emit(
+      "message_end",
+      {
+        message: {
+          role: "assistant",
+          usage: { input: 1000, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 1001 },
+        },
+      },
+      { model: { id: "m1" } },
+    );
+    await waitFor(() => existsSync(join(root, "ledger.jsonl")), "ledger persisted");
+    const { ctx, compactCalls } = makeCtx({
+      model: { cost: { input: 0.8, cacheRead: 0.2, cacheWrite: 0 } },
+      getContextUsage: () => ({ percent: 50, tokens: 50_000, contextWindow: 100_000 }),
+      sessionManager: {
+        getSessionId: () => "sess1",
+        getSessionFile: () => "/x/s1.jsonl",
+        buildSessionProjection: () => toolTurnProjection(),
+      },
+    });
+    const ack = pi.tools.get("cache_compaction_ack") as
+      | {
+          execute: (id: string, params?: { holdTurns?: number }) => Promise<{
+            content: Array<{ text: string }>;
+            details: { outcome?: string; acknowledged?: boolean; holdTurns?: number };
+            isError?: boolean;
+          }>;
+        }
+      | undefined;
+    assert(ack?.execute !== undefined, "cache_compaction_ack registered");
+
+    const first = await pi.emit("turn_end", { turnIndex: 0, toolResults: [{}] }, ctx);
+    const boundary = first[0] as
+      | { entries?: Array<{ type: string; customType?: string }> }
+      | undefined;
+    assertEq(
+      boundary?.entries?.at(-1)?.customType,
+      "pi-cache-compaction-warning",
+      "warning raised",
+    );
+
+    const heldResult = await ack!.execute("c1", { holdTurns: 2 });
+    assertEq(heldResult.details.outcome, "held", "hold granted");
+    assertEq(heldResult.details.holdTurns, 2, "hold turns");
+    const readOpen = await pi.emit("tool_call", { toolName: "read" });
+    assertEq(
+      readOpen.some((result) => (result as { block?: boolean } | undefined)?.block === true),
+      false,
+      "read is unblocked during a hold",
+    );
+
+    for (const turnIndex of [1, 2]) {
+      const heldTurn = await pi.emit("turn_end", { turnIndex, toolResults: [{}] }, ctx);
+      const heldBoundary = heldTurn[0] as
+        | { entries?: Array<{ type: string; customType?: string }> }
+        | undefined;
+      assertEq(
+        heldBoundary?.entries?.some((entry) => entry.type === "compaction") ?? false,
+        false,
+        `no draft during hold (turn ${turnIndex + 1})`,
+      );
+      assertEq(
+        heldBoundary?.entries?.some((entry) => entry.customType === "pi-cache-compaction-warning") ?? false,
+        false,
+        `no warning during hold (turn ${turnIndex + 1})`,
+      );
+      await pi.emit("agent_settled", {}, ctx);
+      assertEq(compactCalls.length, 0, `settle held during hold (turn ${turnIndex + 1})`);
+    }
+
+    const returned = await pi.emit("turn_end", { turnIndex: 3, toolResults: [{}] }, ctx);
+    const returnedBoundary = returned[0] as
+      | { entries?: Array<{ type: string; customType?: string }> }
+      | undefined;
+    assertEq(
+      returnedBoundary?.entries?.at(-1)?.customType,
+      "pi-cache-compaction-warning",
+      "the warning returns after the hold",
+    );
+    const blockedAgain = await pi.emit("tool_call", { toolName: "read" });
+    assert(
+      blockedAgain.some((result) => (result as { block?: boolean } | undefined)?.block === true),
+      "read is blocked again after the hold",
+    );
+
+    const acknowledged = await ack!.execute("c2", {});
+    assertEq(acknowledged.details.outcome, "acknowledged", "acknowledged after the hold");
+    const leadTurn = await pi.emit("turn_end", { turnIndex: 4, toolResults: [{}] }, ctx);
+    const leadBoundary = leadTurn[0] as
+      | { entries?: Array<{ type: string }> }
+      | undefined;
+    assertEq(
+      leadBoundary?.entries?.some((entry) => entry.type === "compaction") ?? false,
+      false,
+      "midterm waits the lead turn after the hold",
+    );
+    const finalTurn = await pi.emit("turn_end", { turnIndex: 5, toolResults: [{}] }, ctx);
+    const finalBoundary = finalTurn[0] as
+      | { entries?: Array<{ type: string }>; continue?: boolean }
+      | undefined;
+    assertEq(
+      finalBoundary?.entries?.at(-1)?.type,
+      "compaction",
+      "midterm runs after the lead turn",
+    );
+    assertEq(finalBoundary?.continue, true, "draft continues the run");
+    assertEq(compactCalls.length, 0, "the draft path never calls ctx.compact");
+  } finally {
+    unsetEnv(PI_CACHE_KEYS);
+  }
+});
+
+test("extension: hold cap truncates and disabled hold-off re-arms the gate", async () => {
+  const root = join(scratchDir(), "compaction-warning-hold-cap");
+  mkdirSync(root, { recursive: true });
+  setEnv({
+    PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
+    PI_CACHE_FAST_COMPACT: "1",
+    PI_CACHE_COMPACTION_WARN_MAX_HOLD_TURNS: "1",
+  });
+  try {
+    const { default: factory } = await import("../src/index.ts");
+    const pi = new MockPi();
+    factory(pi as never);
+    await pi.emit(
+      "message_end",
+      {
+        message: {
+          role: "assistant",
+          usage: { input: 1000, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 1001 },
+        },
+      },
+      { model: { id: "m1" } },
+    );
+    await waitFor(() => existsSync(join(root, "ledger.jsonl")), "ledger persisted");
+    const { ctx } = makeCtx({
+      model: { cost: { input: 0.8, cacheRead: 0.2, cacheWrite: 0 } },
+      getContextUsage: () => ({ percent: 50, tokens: 50_000, contextWindow: 100_000 }),
+      sessionManager: {
+        getSessionId: () => "sess1",
+        getSessionFile: () => "/x/s1.jsonl",
+        buildSessionProjection: () => toolTurnProjection(),
+      },
+    });
+    await pi.emit("turn_end", { turnIndex: 0, toolResults: [{}] }, ctx);
+    const ack = pi.tools.get("cache_compaction_ack") as {
+      execute: (id: string, params?: { holdTurns?: number }) => Promise<{
+        content: Array<{ text: string }>;
+        details: { outcome?: string; holdTurns?: number };
+        isError?: boolean;
+      }>;
+    };
+    const capped = await ack.execute("c1", { holdTurns: 5 });
+    assertEq(capped.details.outcome, "held", "hold granted");
+    assertEq(capped.details.holdTurns, 1, "hold capped to one turn");
+    assertMatches(capped.content[0].text, /capped at 1/, "receipt names the cap");
+
+    const offRoot = join(scratchDir(), "compaction-warning-hold-off-disabled");
+    mkdirSync(offRoot, { recursive: true });
+    setEnv({
+      PI_CACHE_LEDGER: join(offRoot, "ledger.jsonl"),
+      PI_CODING_AGENT_DIR: dirname(join(offRoot, "settings.json")),
+      PI_CACHE_FAST_COMPACT: "1",
+      PI_CACHE_COMPACTION_WARN_MAX_HOLD_TURNS: "0",
+    });
+    const offPi = new MockPi();
+    factory(offPi as never);
+    await offPi.emit(
+      "message_end",
+      {
+        message: {
+          role: "assistant",
+          usage: { input: 1000, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 1001 },
+        },
+      },
+      { model: { id: "m1" } },
+    );
+    await waitFor(() => existsSync(join(offRoot, "ledger.jsonl")), "ledger persisted");
+    const off = makeCtx({
+      model: { cost: { input: 0.8, cacheRead: 0.2, cacheWrite: 0 } },
+      getContextUsage: () => ({ percent: 50, tokens: 50_000, contextWindow: 100_000 }),
+      sessionManager: {
+        getSessionId: () => "sess2",
+        getSessionFile: () => "/x/s2.jsonl",
+        buildSessionProjection: () => toolTurnProjection(),
+      },
+    });
+    await offPi.emit("turn_end", { turnIndex: 0, toolResults: [{}] }, off.ctx);
+    const offAck = offPi.tools.get("cache_compaction_ack") as typeof ack;
+    await offPi.emit("tool_call", { toolName: "cache_compaction_ack" });
+    const disabled = await offAck.execute("c2", { holdTurns: 2 });
+    assertEq(disabled.isError, true, "hold-off disabled reports an error");
+    const blocked = await offPi.emit("tool_call", { toolName: "read" });
+    assert(
+      blocked.some((result) => (result as { block?: boolean } | undefined)?.block === true),
+      "gate re-arms after a refused hold",
     );
   } finally {
     unsetEnv(PI_CACHE_KEYS);

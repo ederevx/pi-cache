@@ -11,7 +11,10 @@
  * automatic compaction and resets the cycle whenever the context is
  * rewritten or the feature is switched off. Paths with no active agent
  * (idle TTL, before-turn input, pi's own threshold/overflow) never consult
- * it. Fail-open: the gate never throws.
+ * it. Fail-open: the gate never throws. The acknowledgement may instead
+ * ask to hold compaction off for whole turns: the gate lifts, the in-run
+ * and settled compactions stay held for those turns, and the warning is
+ * raised again afterwards when compaction is still due.
  */
 
 import { Type } from "typebox";
@@ -23,11 +26,22 @@ export interface CompactionWarningOptions {
   enabled: boolean;
   /** Full turns after the acknowledging turn before an in-run compaction. */
   leadTurns: number;
+  /** Most whole turns one answer may hold compaction off; 0 disables. */
+  maxHoldTurns: number;
   /** Tools the gate never blocks (pre_cache, cache_compact). */
   exemptTools: readonly string[];
   /** Monotonic completed-turn count (AutocompactController.turnSequence). */
   turn: () => number;
 }
+
+/** What one answer to the warning did. */
+export type WarningResponse =
+  | { outcome: "none" }
+  | { outcome: "acknowledged" }
+  | { outcome: "held"; granted: number; requested: number }
+  | { outcome: "holding"; remaining: number }
+  | { outcome: "holdDisabled" }
+  | { outcome: "invalid" };
 
 export class CompactionWarning {
   static readonly CUSTOM_TYPE = "pi-cache-compaction-warning";
@@ -40,6 +54,12 @@ export class CompactionWarning {
   private warnedTurn: number | undefined;
   /** Turn count when it was acknowledged; undefined = not acknowledged. */
   private ackTurn: number | undefined;
+  /** The gate was answered (lifted at tool_call, confirmed at execute). */
+  private answered = false;
+  /** Turn count when a hold was granted; undefined = no hold. */
+  private holdTurn: number | undefined;
+  /** Whole turns the active hold lasts after the holding turn. */
+  private holdTurns = 0;
 
   constructor(private readonly opts: CompactionWarningOptions) {
     this.toggle = new FeatureSwitch(opts.enabled);
@@ -60,15 +80,21 @@ export class CompactionWarning {
   reset(): void {
     this.warnedTurn = undefined;
     this.ackTurn = undefined;
+    this.answered = false;
+    this.holdTurn = undefined;
+    this.holdTurns = 0;
   }
 
-  /** Raised and not yet acknowledged: the tool gate is armed. */
+  /** Raised, unanswered and not held: the tool gate is armed. */
   get pending(): boolean {
-    return this.warnedTurn !== undefined && this.ackTurn === undefined;
+    return this.warnedTurn !== undefined && !this.answered && !this.holding;
   }
 
-  /** The warning entry for this boundary, once per cycle, or undefined. */
+  /** The warning entry for this boundary, once per cycle, or undefined. A
+   *  hold whose turns have elapsed ends the cycle first, so a still-imminent
+   *  compaction is warned again at the same boundary. */
   raise(imminent: boolean, stopReason?: string): ContextNoticeEntry | undefined {
+    if (this.holding && this.holdElapsed() >= this.holdTurns) this.reset();
     if (!this.enabled || !imminent || this.warnedTurn !== undefined) return undefined;
     if (stopReason !== undefined && CompactionWarning.SKIPPED_STOPS.has(stopReason)) {
       return undefined;
@@ -82,11 +108,38 @@ export class CompactionWarning {
     };
   }
 
-  /** Acknowledge a raised warning; false when none is raised. Idempotent. */
-  acknowledge(): boolean {
-    if (this.warnedTurn === undefined) return false;
-    this.ackTurn ??= this.opts.turn();
-    return true;
+  /** Lift the gate when the acknowledgement tool is called, so later calls
+   *  in the same parallel batch pass; `respond` confirms or re-arms it. */
+  liftGate(): void {
+    if (this.warnedTurn !== undefined && !this.holding) this.answered = true;
+  }
+
+  /** Answer the warning: acknowledge (no holdTurns) or hold compaction off
+   *  for whole turns, capped at the configured limit. */
+  respond(holdTurns?: unknown): WarningResponse {
+    if (this.warnedTurn === undefined) return { outcome: "none" };
+    if (this.holding) {
+      return { outcome: "holding", remaining: this.holdTurns - this.holdElapsed() };
+    }
+    if (holdTurns === undefined || holdTurns === null) {
+      this.answered = true;
+      this.ackTurn ??= this.opts.turn();
+      return { outcome: "acknowledged" };
+    }
+    if (typeof holdTurns !== "number" || !Number.isInteger(holdTurns) || holdTurns < 1) {
+      this.answered = this.ackTurn !== undefined;
+      return { outcome: "invalid" };
+    }
+    if (this.opts.maxHoldTurns <= 0) {
+      this.answered = this.ackTurn !== undefined;
+      return { outcome: "holdDisabled" };
+    }
+    const granted = Math.min(holdTurns, this.opts.maxHoldTurns);
+    this.answered = true;
+    this.ackTurn = undefined;
+    this.holdTurn = this.opts.turn();
+    this.holdTurns = granted;
+    return { outcome: "held", granted, requested: holdTurns };
   }
 
   /** In-run compaction may run: acknowledged and the lead turns elapsed. */
@@ -95,12 +148,21 @@ export class CompactionWarning {
     return this.opts.turn() - this.ackTurn - 1 >= this.opts.leadTurns;
   }
 
-  /** Settled compaction may run: acknowledged, or the model has had at
-   *  least one request with the warning in context (a turn completed after
-   *  it was raised), so a text-only run cannot starve the settle path. */
+  /** Settled compaction may run: not held, and acknowledged or seen. */
   readyAtSettle(): boolean {
-    if (!this.enabled || this.warnedTurn === undefined) return false;
+    if (!this.enabled || this.warnedTurn === undefined || this.holding) return false;
     return this.ackTurn !== undefined || this.opts.turn() > this.warnedTurn;
+  }
+
+  /** A hold is active (granted and not yet ended by `raise`). */
+  private get holding(): boolean {
+    return this.holdTurn !== undefined;
+  }
+
+  /** Full turns completed after the holding turn. */
+  private holdElapsed(): number {
+    if (this.holdTurn === undefined) return 0;
+    return Math.max(0, this.opts.turn() - this.holdTurn - 1);
   }
 
   /** The block for one tool call while the gate is armed, else undefined. */
@@ -110,8 +172,10 @@ export class CompactionWarning {
       block: true,
       reason:
         "pi-cache: automatic compaction is due within the next few turns. " +
-        `Call ${CompactionWarning.TOOL} to acknowledge, then retry this call ` +
-        "and save anything you still need before compaction runs.",
+        `Call ${CompactionWarning.TOOL} to acknowledge` +
+        (this.opts.maxHoldTurns > 0 ? " (or with holdTurns to hold it off)" : "") +
+        ", then retry this call and save anything you still need before " +
+        "compaction runs.",
     };
   }
 
@@ -121,16 +185,33 @@ export class CompactionWarning {
       name: CompactionWarning.TOOL,
       label: CompactionWarning.TOOL,
       description:
-        "Acknowledge a pi-cache compaction warning. Call it only after a " +
+        "Answer a pi-cache compaction warning. Call it only after a " +
         "[pi-cache] Compaction warning; other tool calls are blocked until " +
-        "you do. No pre_cache call is needed.",
-      parameters: Type.Object({}),
+        "you do. Omit holdTurns to acknowledge, or pass holdTurns to hold " +
+        "automatic compaction off for that many whole turns, after which the " +
+        "warning returns. No pre_cache call is needed.",
+      parameters: Type.Object({
+        holdTurns: Type.Optional(
+          Type.Integer({
+            minimum: 1,
+            description:
+              "Whole turns to hold automatic compaction off before the warning " +
+              "returns (capped by the configured limit); omit to acknowledge.",
+          }),
+        ),
+      }),
       annotations: { readOnlyHint: true },
-      execute: async () => {
-        const acknowledged = this.acknowledge();
+      execute: async (_toolCallId: string, params: { holdTurns?: number }) => {
+        const response = this.respond(params?.holdTurns);
+        const failed = response.outcome === "invalid" || response.outcome === "holdDisabled";
         return {
-          content: [{ type: "text", text: this.receipt(acknowledged) }],
-          details: { acknowledged },
+          content: [{ type: "text", text: this.receipt(response) }],
+          details: {
+            outcome: response.outcome,
+            acknowledged: response.outcome === "acknowledged",
+            holdTurns: response.outcome === "held" ? response.granted : undefined,
+          },
+          ...(failed ? { isError: true } : {}),
         };
       },
     });
@@ -138,10 +219,10 @@ export class CompactionWarning {
     pi.on("tool_call", async (event) => {
       try {
         const name = String(event?.toolName ?? "");
-        // Acknowledge at call time (as pre_cache does) so later calls in
+        // Lift the gate at call time (as pre_cache does) so later calls in
         // the same parallel batch are not blocked.
         if (name === CompactionWarning.TOOL) {
-          this.acknowledge();
+          this.liftGate();
           return;
         }
         return this.blockFor(name);
@@ -160,20 +241,62 @@ export class CompactionWarning {
       `${this.leadPhrase()} before it may run in this run (it may also run when ` +
       "this run ends): save anything you still need (decisions, open tasks, " +
       "file paths, findings) to a file or your reply. Older context will be " +
-      "replaced by a summary; the most recent turns stay verbatim."
+      "replaced by a summary; the most recent turns stay verbatim." +
+      this.holdSentence()
     );
   }
 
-  /** The acknowledgement tool's receipt. */
-  private receipt(acknowledged: boolean): string {
-    if (!acknowledged) {
-      return `${CompactionWarning.TOOL}: no compaction warning is pending; nothing to acknowledge.`;
-    }
+  /** The hold-off offer, or nothing when hold-off is disabled. */
+  private holdSentence(): string {
+    const max = this.opts.maxHoldTurns;
+    if (max <= 0) return "";
     return (
-      `${CompactionWarning.TOOL}: acknowledged; tool calls are unblocked. ` +
-      `Automatic compaction may run after ${this.leadPhrase()} in this run, or ` +
-      "when the run ends. Save anything you still need now."
+      ` If you need longer, call ${CompactionWarning.TOOL} with holdTurns ` +
+      `(1 to ${max} whole turns) instead: automatic compaction then holds off ` +
+      "for those turns and this warning returns afterwards."
     );
+  }
+
+  /** The acknowledgement tool's receipt for one response. */
+  private receipt(response: WarningResponse): string {
+    const tool = CompactionWarning.TOOL;
+    switch (response.outcome) {
+      case "none":
+        return `${tool}: no compaction warning is pending; nothing to acknowledge.`;
+      case "acknowledged":
+        return (
+          `${tool}: acknowledged; tool calls are unblocked. Automatic compaction ` +
+          `may run after ${this.leadPhrase()} in this run, or when the run ends. ` +
+          "Save anything you still need now."
+        );
+      case "held":
+        return (
+          `${tool}: holding automatic compaction off for ` +
+          `${CompactionWarning.turns(response.granted)}` +
+          (response.granted < response.requested
+            ? ` (requested ${response.requested}, capped at ${this.opts.maxHoldTurns})`
+            : "") +
+          "; tool calls are unblocked. The warning returns after that and asks " +
+          "for acknowledgement again."
+        );
+      case "holding":
+        return (
+          `${tool}: a hold is already active for ` +
+          `${CompactionWarning.turns(response.remaining)} more; nothing changed.`
+        );
+      case "holdDisabled":
+        return (
+          `${tool}: holding compaction off is disabled (the hold-off limit is 0 ` +
+          "turns); call it without holdTurns to acknowledge."
+        );
+      case "invalid":
+        return `${tool}: holdTurns must be a whole number of turns of at least 1.`;
+    }
+  }
+
+  /** "N turn(s)". */
+  private static turns(n: number): string {
+    return `${n} turn${n === 1 ? "" : "s"}`;
   }
 
   /** "N more turn(s)", or the acknowledging turn itself for zero. */
