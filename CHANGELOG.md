@@ -5,6 +5,17 @@ git tag, and the `version` in `package.json` matches the newest tag.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-18
+
+### Changed
+
+- The agent may hold off a warned compaction only once before each
+  compaction: after a hold expires, the returning warning must be
+  acknowledged, and a second `holdTurns` request is refused (`holdUsed`)
+  with the tool gate kept armed. A completed compaction, session start,
+  tree navigation, or switching the warning or auto-compaction off
+  restores the hold-off.
+
 ## [0.25.0] - 2026-12-18
 
 ### Added
