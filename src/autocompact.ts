@@ -22,7 +22,9 @@
  * completed turn gates that a turn happened, the freshest request of any
  * kind measures warmth, and the normalized view supplies the tokens and
  * window. Only `decide` consumes the RNG draw; the midterm predicate reads
- * the draw-free probability, so it cannot perturb the decision.
+ * the draw-free probability, so it cannot perturb the decision. `imminent` is
+ * the draw-free warning predicate the compaction warning reads; like
+ * `midtermEligible` it never consumes the RNG.
  *
  * `cacheNeutral` (fast compaction on) relaxes the warm-cache floor, because
  * the fast override makes the compaction itself prefix-stable.
@@ -265,6 +267,33 @@ export class AutocompactController {
     const probability = this.opts.pressure?.probability(sample);
     if (probability === undefined || probability < 1) return false;
     return this.cooldownElapsed();
+  }
+
+  /**
+   * Draw-free imminence for the compaction warning: every automatic gate
+   * `decide` applies passes (enable switch, turn evidence, warm floor,
+   * cooldown, minimum tokens) and the pressure probability is at least
+   * `warnProbability`; without a pressure sample it is the fixed percent
+   * threshold `decide` falls back to. Reads `probability`, never `sample`,
+   * so it cannot perturb the automatic draw.
+   */
+  imminent(
+    usageView: ContextUsageLike | undefined,
+    signals: AutocompactSignal,
+    warnProbability: number,
+  ): boolean {
+    if (!this.opts.enabled) return false;
+    const usage = this.liveUsage(signals);
+    if (!usage) return false;
+    const view = this.readContext(usageView);
+    const { churned, coldness, sample } = this.evaluate(view, usage, signals);
+    if (!churned && !this.cacheNeutral && coldness < this.coldFloor()) return false;
+    if (!this.cooldownElapsed()) return false;
+    if (!sample || !this.opts.pressure) {
+      return AutocompactController.atLeastPercent(view, AutocompactController.MIN_CONTEXT_PERCENT);
+    }
+    if (this.belowMinimum(view)) return false;
+    return this.opts.pressure.probability(sample) >= warnProbability;
   }
 
   /** At the configured occupancy, or past the degradation onset (the research

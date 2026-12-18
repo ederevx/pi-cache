@@ -267,6 +267,46 @@
       ]
     },
     {
+      "id": "compactionWarning",
+      "label": "Compaction warning",
+      "description": "Warn the agent before automatic compaction and block its other tool calls until it acknowledges; the in-run and settled compactions wait for the warning",
+      "kind": "flag",
+      "default": true,
+      "env": [
+        {
+          "name": "PI_CACHE_COMPACTION_WARNING"
+        }
+      ]
+    },
+    {
+      "id": "compactionWarnProbability",
+      "label": "Warning probability (fraction)",
+      "description": "Draw-free compaction probability at which the agent is warned and the settled compaction becomes due (0..1)",
+      "kind": "number",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "env": [
+        {
+          "name": "PI_CACHE_COMPACTION_WARN_PROBABILITY"
+        }
+      ]
+    },
+    {
+      "id": "compactionWarnLeadTurns",
+      "label": "Warning lead (turns)",
+      "description": "Full turns after the acknowledging turn before an in-run compaction may run",
+      "kind": "number",
+      "default": 2,
+      "integer": true,
+      "min": 0,
+      "env": [
+        {
+          "name": "PI_CACHE_COMPACTION_WARN_LEAD_TURNS"
+        }
+      ]
+    },
+    {
       "id": "fastKeepRatio",
       "label": "Fast keep ratio (multiple)",
       "description": "Fast-compaction kept-window cap as a multiple of pi's keep-recent budget",

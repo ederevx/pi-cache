@@ -7,7 +7,8 @@
  * blends in; Ctrl+O expands. The catalog is the only
  * model-facing summary of pi-cache; feature and tool lists live here
  * rather than in prompt snippets or long tool descriptions. The gate lists
- * the tools the extension owns (today `cache_compact`); when the list is
+ * the tools the extension owns (today `cache_compact`) and the tools the
+ * catalog lists without gating (`cache_compaction_ack`); when both lists are
  * empty the gate stays open and the catalog says so plainly.
  */
 
@@ -17,11 +18,13 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 export class PreCacheTool {
   private acknowledged = false;
   private readonly ownTools: ReadonlySet<string>;
+  private readonly ungatedTools: readonly string[];
   private readonly features: readonly string[];
   private readonly conventions: readonly string[];
 
-  constructor(ownTools: readonly string[] = []) {
+  constructor(ownTools: readonly string[] = [], ungatedTools: readonly string[] = []) {
     this.ownTools = new Set(ownTools);
+    this.ungatedTools = ungatedTools;
     this.features = [
       "Cache telemetry: per-turn usage rows with TTL, warm state, and tiers.",
       "Prefix normalization: exact-schema tool dedup and volatile-field removal.",
@@ -31,6 +34,8 @@ export class PreCacheTool {
       "Warming: retention-aware refresh scheduling and a gated force-warm policy.",
       "Explicit compaction: the cache_compact tool queues one agent-requested " +
         "compaction at the next settled boundary.",
+      "Compaction warning: before an automatic compaction the agent is warned and " +
+        "must call cache_compaction_ack before other tools run.",
       "Settings: PI_CACHE_* env vars plus the owned settings JSON.",
     ];
     this.conventions = [
@@ -38,6 +43,9 @@ export class PreCacheTool {
         "other feature acts through lifecycle hooks.",
       "cache_compact queues a compaction at the next settled boundary; it never " +
         "aborts the live run, and one call per run is enough.",
+      "After a [pi-cache] Compaction warning call cache_compaction_ack first (no " +
+        "pre_cache needed), then use the next turns to save what you still need; " +
+        "other tool calls are blocked until you acknowledge.",
       "Read live state with /cache-stats and change options with " +
         "/cache-settings; do not edit the owned settings JSON mid-session.",
       "Fast compaction replaces pi's summarizer for every compaction " +
@@ -60,7 +68,7 @@ export class PreCacheTool {
         return {
           content: [{ type: "text", text: this.catalog() }],
           details: {
-            tools: [...this.ownTools],
+            tools: [...this.ownTools, ...this.ungatedTools],
             conventions: this.conventions,
             features: this.features,
           },
@@ -109,7 +117,7 @@ export class PreCacheTool {
       "  /cache-stats     global + session cache stats with live pressure",
       "  /cache-settings  edit every pi-cache option (restore/reset)",
     ];
-    if (this.ownTools.size === 0) {
+    if (this.ownTools.size === 0 && this.ungatedTools.length === 0) {
       return [
         "Model-callable tools: none — pi-cache is hook-driven and registers",
         "no tools. Two user commands are available:",
@@ -117,8 +125,9 @@ export class PreCacheTool {
       ];
     }
     return [
-      "Model-callable tools (call pre_cache once before any of them):",
+      "Model-callable tools (call pre_cache once before any gated one):",
       ...[...this.ownTools].map((name) => `  ${name}`),
+      ...this.ungatedTools.map((name) => `  ${name}  (no pre_cache needed)`),
       "",
       "User commands:",
       ...commands,

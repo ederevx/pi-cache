@@ -34,4 +34,5 @@ settings-reconciler.test.ts
 stats.test.ts
 calibration.test.ts
 context-notice.test.ts
+compaction-warning.test.ts
 extension.test.ts

@@ -33,7 +33,9 @@ export class CompactionTrigger<Ctx extends CompactableContext> {
 
   /**
    * Claim, compact, and settle; false when declined, gated, or failed.
-   * `explicit` is a deliberate agent request: it bypasses the automatic
+   * `explicit` is a request the caller already decided (an agent
+   * `cache_compact` request, or an acknowledged compaction warning whose
+   * imminence the caller re-checked): it bypasses the automatic
    * decision (enable switch, warm floor, minimum tokens, cooldown, and the
    * probabilistic draw) but still honors the in-flight/window gate, so an
    * explicit request can never stack on a running compaction or re-compact

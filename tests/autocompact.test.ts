@@ -332,3 +332,92 @@ test("autocompact: the active context age reaches the pressure sample", () => {
     0.75,
   );
 });
+
+test("autocompact: imminent is draw-free and honours its gates", () => {
+  let draws = 0;
+  const costRates = () => ({ input: 0.8, cacheRead: 0.2, cacheWrite: 0 });
+  const pressure = new CompactionPressure({
+    random: () => {
+      draws++;
+      return 0;
+    },
+  });
+  const c = new AutocompactController({ ...opts, cacheNeutral: true, pressure });
+  c.noteTurn();
+  const saturated = signals({ costRates });
+  assertEq(
+    c.imminent({ tokens: 100_000, contextWindow: 200_000, percent: 50 }, saturated, 0.5),
+    true,
+    "saturated clears 0.5",
+  );
+  assertEq(
+    c.imminent({ tokens: 100_000, contextWindow: 200_000, percent: 50 }, saturated, 1),
+    true,
+    "saturated clears 1",
+  );
+  assertEq(draws, 0, "imminent never draws");
+
+  const disabled = new AutocompactController({ ...opts, enabled: false, cacheNeutral: true, pressure });
+  disabled.noteTurn();
+  assertEq(
+    disabled.imminent({ tokens: 100_000, contextWindow: 200_000, percent: 50 }, saturated, 0.5),
+    false,
+    "disabled",
+  );
+  assertEq(
+    c.imminent(
+      { tokens: 100_000, contextWindow: 200_000, percent: 50 },
+      signals({ lastUsage: () => undefined }),
+      0.5,
+    ),
+    false,
+    "no usage",
+  );
+  assertEq(
+    c.imminent({ tokens: 20_000, contextWindow: 100_000, percent: 20 }, saturated, 0.5),
+    false,
+    "below minimum",
+  );
+  const warmSignals = signals({
+    lastUsage: () => ({ input: 100, cacheRead: 900, cacheWrite: 0 }),
+    costRates,
+  });
+  assertEq(
+    new AutocompactController({ ...opts, cacheNeutral: false, pressure }).imminent(
+      { tokens: 100_000, contextWindow: 200_000, percent: 50 },
+      warmSignals,
+      0.5,
+    ),
+    false,
+    "warm floor blocks without cache neutrality",
+  );
+
+  const midPressure = new CompactionPressure({
+    degradation: new ContextDegradation({ start: 0.5, full: 0.85, gamma: 1, floor: 0 }),
+    random: () => 0,
+  });
+  const mid = new AutocompactController({ ...opts, cacheNeutral: true, pressure: midPressure });
+  mid.noteTurn();
+  assertEq(
+    mid.imminent({ tokens: 60_000, contextWindow: 100_000, percent: 60 }, signals(), 0.5),
+    false,
+    "mid-ramp probability below the threshold",
+  );
+  assertEq(
+    mid.imminent({ tokens: 60_000, contextWindow: 100_000, percent: 60 }, signals(), 0.1),
+    true,
+    "mid-ramp probability above the threshold",
+  );
+
+  c.markCompacted();
+  assertEq(
+    c.imminent({ tokens: 100_000, contextWindow: 200_000, percent: 50 }, saturated, 0.5),
+    false,
+    "cooldown blocks",
+  );
+
+  const fallback = new AutocompactController({ ...opts, cacheNeutral: true });
+  fallback.noteTurn();
+  assertEq(fallback.imminent({ percent: 60 }, signals(), 0.5), true, "fallback percent threshold");
+  assertEq(fallback.imminent({ percent: 59 }, signals(), 0.5), false, "below fallback percent");
+});

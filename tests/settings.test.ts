@@ -41,8 +41,8 @@ function withAgentDir(fn: (dir: string) => void): void {
 test("settings: the declaration owns every row, default and unit", () => withAgentDir(() => {
   const settings = new CacheSettings();
   const rows = settings.rows();
-  assertEq(rows.length, 25, "21 root rows, 3 group parents and the restore row");
-  assertEq(settings.ids().length, 45, "45 declared settings");
+  assertEq(rows.length, 28, "24 root rows, 3 group parents and the restore row");
+  assertEq(settings.ids().length, 48, "48 declared settings");
   assertEq(rows[0].id, "telemetry");
   assertEq(rows[0].value, "true", "a flag shows true");
   const grouped = rows.filter((row) => row.children !== undefined);
@@ -60,6 +60,9 @@ test("settings: declared units are the units the loader receives", () => withAge
   assertEq(settings.number("modelParamsMaxAgeSeconds"), 300, "five minutes in seconds");
   assertEq(settings.number("modelParamsTimeoutSeconds"), 5, "the fetch timeout is seconds");
   assertEq(settings.number("midtermMinPercent"), 50, "percent");
+  assertEq(settings.number("compactionWarnLeadTurns"), 2, "turns");
+  assertEq(settings.number("compactionWarnProbability"), 0.5, "fraction");
+  assertEq(settings.flag("compactionWarning"), true, "default on");
 }));
 
 test("settings: an empty or invalid variable does not pin and loses no default", () => withAgentDir(() => {

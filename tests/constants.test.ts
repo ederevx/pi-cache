@@ -77,6 +77,9 @@ test("constants: default options", () => withAgentDir(() => {
   assertEq(opts.pressureDegradeFull, 0.85);
   assertEq(opts.pressureDegradeHalfLifeSeconds, 3600, "an hour in seconds");
   assertEq(opts.midtermMinPercent, 50);
+  assertEq(opts.compactionWarning, true);
+  assertEq(opts.compactionWarnProbability, 0.5);
+  assertEq(opts.compactionWarnLeadTurns, 2);
   assert(opts.ledgerPath.endsWith(join(".pi-cache", "ledger.jsonl")));
   assert(opts.backupDir.endsWith(join(".pi-cache", "backups")));
 }));
@@ -103,7 +106,7 @@ test("constants: the piCache section drives every switch and env wins", () => wi
     telemetry: false, dedupTools: false, anchor: false,
     retentionOverride: true, canonicalize: false, sharedKey: true,
     forceWarm: true, advisory: false, autoCompact: false, midterm: false,
-    fastCompaction: false, fastBranchSummary: false,
+    fastCompaction: false, fastBranchSummary: false, compactionWarning: false,
   });
   const opts = loadOptions();
   assertEq(opts.telemetry, false);
@@ -118,6 +121,7 @@ test("constants: the piCache section drives every switch and env wins", () => wi
   assertEq(opts.midterm, false);
   assertEq(opts.fastCompaction, false);
   assertEq(opts.fastBranchSummary, false);
+  assertEq(opts.compactionWarning, false);
   withEnv({ PI_CACHE_TELEMETRY: "1", PI_CACHE_FAST_COMPACT: "1" }, () => {
     const overridden = loadOptions();
     assertEq(overridden.telemetry, true, "env wins");
@@ -128,13 +132,16 @@ test("constants: the piCache section drives every switch and env wins", () => wi
 test("constants: stored numbers keep their declared units", () => withAgentDir((dir) => {
   storedSettings(dir, {
     cooldownSeconds: 90, backupTtlSeconds: 120, midtermMinPercent: 40,
-    pressureDegradeHalfLifeSeconds: 600,
+    pressureDegradeHalfLifeSeconds: 600, compactionWarnLeadTurns: 3,
+    compactionWarnProbability: 0.25,
   });
   const opts = loadOptions();
   assertEq(opts.cooldownSeconds, 90);
   assertEq(opts.backupTtlSeconds, 120);
   assertEq(opts.midtermMinPercent, 40);
   assertEq(opts.pressureDegradeHalfLifeSeconds, 600);
+  assertEq(opts.compactionWarnLeadTurns, 3);
+  assertEq(opts.compactionWarnProbability, 0.25);
 }));
 
 test("constants: legacy ms, minutes and days variables convert", () => withAgentDir(() => {
@@ -175,6 +182,12 @@ test("constants: an out-of-range number falls back to the declared default", () 
   });
   withEnv({ PI_CACHE_PRESSURE_COLD_FLOOR: "2" }, () => {
     assertEq(loadOptions().pressureColdFloor, 0.2);
+  });
+  withEnv({ PI_CACHE_COMPACTION_WARN_PROBABILITY: "2" }, () => {
+    assertEq(loadOptions().compactionWarnProbability, 0.5);
+  });
+  withEnv({ PI_CACHE_COMPACTION_WARN_LEAD_TURNS: "-1" }, () => {
+    assertEq(loadOptions().compactionWarnLeadTurns, 2);
   });
 }));
 

@@ -18,13 +18,18 @@
  *                              bookkeeping for auto-compaction, propose a
  *                              gated midterm compaction draft that lets pi
  *                              compact in-run and continue (fast compaction),
- *                              and otherwise add the context notice
+ *                              raise the compaction warning, and add the
+ *                              context notice
+ *   tool_call                — compaction-warning gate (blocks tools until
+ *                              the agent acknowledges the warning)
  *   cache_warming_decision   — observe pi's warm intent, reconcile the
  *                              persisted cache_warm entries, and apply the
  *                              forced-warm policy when enabled
  *   agent_settled            — cache-aware auto-compaction: a compaction
  *                              pressure draw blending context degradation
- *                              with expected-cost cache economics
+ *                              with expected-cost cache economics (with the
+ *                              warning on, compact a seen or acknowledged
+ *                              imminent window instead of drawing)
  *   session_before_compact   — warm-cache advisory (observational) then,
  *                              when fast compaction is on, the cache-aware
  *                              override that replaces pi's summarizer for
@@ -46,6 +51,8 @@
  *   cache_compact            — agent-requested compaction: read the
  *                              draw-free cache state and queue one explicit
  *                              compaction at the next settled boundary
+ *   cache_compaction_ack     — acknowledge a compaction warning (no
+ *                              pre_cache call needed)
  *
  * Commands:
  *   /cache-stats             — global + session cache stats, live pressure,
@@ -61,7 +68,8 @@ import { OptionsLoader } from "./constants.ts";
 import { PreCacheTool } from "./pre-cache.ts";
 import { CacheCompactTool } from "./cache-compact.ts";
 import { CacheStateReader } from "./cache-state.ts";
-import { ContextNotice } from "./context-notice.ts";
+import { CompactionWarning } from "./compaction-warning.ts";
+import { ContextNotice, type ContextNoticeEntry } from "./context-notice.ts";
 import { CacheLedger } from "./ledger.ts";
 import { RowExtrasBuilder } from "./row-extras.ts";
 import { FileRecordSink } from "./sink.ts";
@@ -102,9 +110,10 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
   const opts = loader.load();
   // Onboarding: one `pre_cache` catalog call gates pi-cache's own
   // model-callable tools and makes every tool row collapse by default
-  // (Ctrl+O expands). The gate lists cache_compact; both tools are
-  // registered once the state reader exists, below.
-  const preCache = new PreCacheTool(["cache_compact"]);
+  // (Ctrl+O expands). The gate lists cache_compact; cache_compaction_ack is
+  // listed but ungated so an imminent-compaction warning can be acknowledged
+  // before pre_cache was called.
+  const preCache = new PreCacheTool(["cache_compact"], [CompactionWarning.TOOL]);
   // Sweep stale atomic-write temp files before the ledger/settings/params
   // are read. Any of the three files may live outside the default dir
   // (PI_CACHE_SETTINGS / PI_CACHE_MODEL_PARAMS / PI_CACHE_LEDGER), so each
@@ -173,6 +182,14 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
     midtermMinPercent: opts.midtermMinPercent,
     pressure,
   });
+  // Advance warning: an automatic compaction that follows agent work is
+  // announced at a turn boundary and held until the agent acknowledges.
+  const warning = new CompactionWarning({
+    enabled: opts.compactionWarning,
+    leadTurns: opts.compactionWarnLeadTurns,
+    exemptTools: ["pre_cache", "cache_compact"],
+    turn: () => autocompact.turnSequence,
+  });
   const cacheSettings = new CacheSettings();
   const statsPresenter = new CacheStatsPresenter();
   // A flag edit reaches the controller that owns it as well as the store,
@@ -190,7 +207,11 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
       case "missDiagnosis": cacheSettings.setMissDiagnosisEnabled(on); return true;
       case "advisory": advisor.setEnabled(on); return true;
       case "contextNotice": contextNotice.setEnabled(on); return true;
-      case "autoCompact": autocompact.setEnabled(on); return true;
+      case "compactionWarning": warning.setEnabled(on); return true;
+      case "autoCompact":
+        autocompact.setEnabled(on);
+        if (!on) warning.reset();
+        return true;
       case "midterm": autocompact.setMidtermEnabled(on); return true;
       case "fastCompaction":
         fastcompact.setEnabled(on);
@@ -266,6 +287,7 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
   const cacheCompact = new CacheCompactTool(cacheState);
   preCache.register(pi);
   cacheCompact.register(pi);
+  warning.register(pi);
 
   // Warming schedule: mirrors pi's refresh margin from the effective tier
   // the last request actually ran on (per-request override aware).
@@ -338,6 +360,7 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
       missClassifier.useSession(signals.sessionIdOf(ctx));
       cacheCompact.reset();
       contextNotice.reset();
+      warning.reset();
       // Always attempt a fresh pull of the live model parameters; the
       // background refresh leaves last-good in place when the endpoint is
       // unreachable. Only models the configured list prices have fetched
@@ -405,20 +428,25 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
 
 
   pi.on("turn_end", async (event, ctx) => {
+    let imminent = false;
     try {
       warming.reconcile(ctx);
       autocompact.noteTurn();
+      const usage = ctx.getContextUsage?.();
+      const live = signals.for(ctx as unknown as SessionContextView);
+      // Warning first: the draw-free imminence decides whether the agent is
+      // warned this boundary; with the warning on, the midterm compaction is
+      // held until the agent acknowledged and the lead turns elapsed.
+      imminent = warning.enabled &&
+        autocompact.imminent(usage, live, opts.compactionWarnProbability);
       // Midterm trigger: a run still in progress may compact at a turn
       // boundary when the pressure is saturated and the window is at least
       // half full. With fast compaction it proposes a boundary draft, so pi
       // applies the compaction and continues the run instead of aborting it;
       // without fast compaction it keeps the old aborting request.
-      const usage = ctx.getContextUsage?.();
       if (
-        autocompact.midtermEligible(
-          usage,
-          signals.for(ctx as unknown as SessionContextView),
-        )
+        autocompact.midtermEligible(usage, live) &&
+        (!warning.enabled || warning.readyInRun())
       ) {
         contextNotice.reset();
         const draft = midterm.draft(ctx, usage?.tokens ?? undefined);
@@ -431,6 +459,7 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
         gate.settle(key);
         autocompact.markCompacted();
         fastcompact.recordCompaction();
+        warning.reset();
         // pi does not emit `session_compact` for boundary drafts, so record
         // the compaction telemetry here (the counters are updated above).
         try {
@@ -458,17 +487,23 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
     } catch {
       /* bookkeeping only */
     }
-    // Context notice: after each response, one model-visible line with pi's
-    // actual usage and the automatic-handling reminder. Persisted at the tail,
-    // so the cached prefix is unaffected; an unchanged line is skipped. Runs
-    // outside the bookkeeping try so a bookkeeping throw still reports.
+    // Tail entries: the context notice, then the compaction warning last so
+    // it is the newest model-visible line. Each is fail-open on its own.
+    const extra: ContextNoticeEntry[] = [];
+    const stopReason = (event.message as { stopReason?: string } | undefined)?.stopReason;
     try {
-      const stopReason = (event.message as { stopReason?: string } | undefined)?.stopReason;
       const entry = contextNotice.entryFor(ctx.getContextUsage?.(), stopReason);
-      if (entry) return { entries: [...(event.entries ?? []), entry] };
+      if (entry) extra.push(entry);
     } catch {
       /* the notice is advisory; never break the turn */
     }
+    try {
+      const entry = warning.raise(imminent, stopReason);
+      if (entry) extra.push(entry);
+    } catch {
+      /* the warning is advisory; never break the turn */
+    }
+    if (extra.length > 0) return { entries: [...(event.entries ?? []), ...extra] };
   });
 
   pi.on("input", async (event, ctx) => {
@@ -534,6 +569,23 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
         return;
       }
       if (!autocompact.enabled) return;
+      if (warning.enabled) {
+        // A warned compaction is committed: once the warning was seen (or
+        // acknowledged) the settled path compacts while imminence holds,
+        // without a fresh draw; an unwarned or unseen window is held.
+        if (
+          warning.readyAtSettle() &&
+          autocompact.imminent(
+            ctx.getContextUsage?.(),
+            signals.for(ctx as unknown as SessionContextView),
+            opts.compactionWarnProbability,
+          )
+        ) {
+          void compactionTrigger.tryCompact(ctx, { explicit: true });
+        }
+        idleTrigger.arm(ctx);
+        return;
+      }
       void compactionTrigger.tryCompact(ctx);
       idleTrigger.arm(ctx);
     } catch {
@@ -579,6 +631,7 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
       // so its cooldown and counter track reality.
       autocompact.markCompacted();
       contextNotice.reset();
+      warning.reset();
       const fromExtension =
         event?.fromExtension === true || event?.compactionEntry?.fromHook === true;
       if (fromExtension) fastcompact.recordCompaction();
@@ -627,6 +680,7 @@ export default function piCacheExtension(pi: ExtensionAPI): void {
   pi.on("session_tree", async (event) => {
     try {
       contextNotice.reset();
+      warning.reset();
       if (event?.summaryEntry) {
         pi.appendEntry("pi-cache-tree", { fromExtension: event.fromExtension === true });
       }

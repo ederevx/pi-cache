@@ -408,6 +408,38 @@ refresh can never masquerade as turn activity. The telemetry `warm`
 flag says only that the cache was warm at record time and never
 decides row kind.
 
+**Compaction warning (advance notice + acknowledgement).**
+`CompactionWarning` (`src/compaction-warning.ts`) owns a per-session
+warn → acknowledge cycle before an automatic compaction that follows agent
+work. At `turn_end`, after `AutocompactController.imminent` — the same
+automatic gates `decide` applies (enable, turn evidence, warm floor,
+cooldown, minimum tokens) plus a draw-free probability at or above
+`PI_CACHE_COMPACTION_WARN_PROBABILITY` (default 0.5) — the warning is
+raised once as a hidden `custom_message` at the transcript tail. Until the
+agent calls the ungated `cache_compaction_ack` tool, every other tool call
+except `pre_cache` and `cache_compact` is blocked with a reason naming the
+tool. Acknowledging lifts the gate; the midterm compaction then runs once
+`PI_CACHE_COMPACTION_WARN_LEAD_TURNS` (default 2) full turns have elapsed,
+and the settled compaction runs once the warning was seen (or
+acknowledged) while imminence still holds, without a fresh draw. Idle-TTL,
+before-turn, explicit `cache_compact` and pi's own threshold/overflow
+compactions are not held; any completed compaction, session start, tree
+navigation, or switching the warning or auto-compaction off resets the
+cycle. The state machine:
+
+```
+IDLE ──turn_end: enabled && imminent && stop∉{aborted,error}──▶ WARNED
+WARNED ──cache_compaction_ack──▶ ACKED
+WARNED/ACKED ──compaction, session start, tree, warning/auto off──▶ IDLE
+```
+
+There is no deadlock: the acknowledgement, `pre_cache` and `cache_compact`
+are exempt from the warning gate, and the acknowledgement is not in
+`pre_cache`'s gated list. A text-only run still lets the settle path
+compact after the warning was seen. The warning and its gate change only
+tail entries and tool results (plus one static tool definition), so the
+cached prefix head is untouched.
+
 ### 6. Removed: affinity observation
 
 Header-affinity observation and the provider-TTL learner were removed
@@ -431,7 +463,10 @@ variables (the env-var idiom common to pi extensions):
   `PI_CACHE_CANONICALIZE` (default true), `PI_CACHE_SHARED_KEY`
   (default off), `PI_CACHE_FORCE_WARM` (default off),
   `PI_CACHE_MISS_DIAGNOSIS` (default true), `PI_CACHE_ADVISORY`
-  (default true), `PI_CACHE_CONTEXT_NOTICE` (default true)
+  (default true), `PI_CACHE_CONTEXT_NOTICE` (default true),
+  `PI_CACHE_COMPACTION_WARNING` (default true)
+- `PI_CACHE_COMPACTION_WARN_PROBABILITY` (default 0.5),
+  `PI_CACHE_COMPACTION_WARN_LEAD_TURNS` (default 2)
 - Removed: `PI_CACHE_PIN_SESSION` — pi 0.87 providers key affinity on
   content (prompt_cache_key / sticky-routing headers pi-ai already
   sends), so header injection was inert; OpenAI bucket sharing is the

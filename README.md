@@ -54,7 +54,16 @@ and retention semantics are in `docs/design.md`.
   of the summarized span (changed and read files, one line per turn) that
   folds earlier digests in, plus a transcript pointer for bounded recall.
 - **Explicit compaction.** `cache_compact` requests a compaction for the next
-  settled boundary; call `pre_cache` once first.
+  settled boundary; call `pre_cache` once first. `cache_compact` and
+  `pre_cache` stay usable while a compaction warning is pending.
+- **Compaction warning.** When automatic compaction becomes due (the
+  draw-free pressure probability reaches `PI_CACHE_COMPACTION_WARN_PROBABILITY`,
+  default 0.5), the agent gets one hidden warning line. Its other tool calls
+  are blocked until it calls `cache_compaction_ack` (no `pre_cache` needed).
+  An in-run compaction then waits `PI_CACHE_COMPACTION_WARN_LEAD_TURNS`
+  (default 2) full turns; the settled compaction runs once the warning was
+  seen. Idle-TTL, before-turn, explicit and pi's own compactions are not
+  held. Off with `PI_CACHE_COMPACTION_WARNING=0` or `/cache-settings`.
 - **Context notice.** After each response, the model receives one hidden line
   with pi's reported context usage and a reminder that pi-cache handles
   context automatically, so it should not estimate usage or cut work short.
@@ -129,8 +138,8 @@ option to its built-in default; env-pinned rows keep the env value.
 ## Settings
 
 `/cache-settings` is pi's two-column settings view over one declaration
-(`settings-declaration.json`). Every tunable is a row: the 16 switches and
-four root numbers are listed first, and **Ledger and backups**, **Model
+(`settings-declaration.json`). Every tunable is a row: the 18 switches and
+six root numbers are listed first, and **Ledger and backups**, **Model
 catalog** and **Compaction pressure** open as submenus. Each label carries its
 unit (`(s)`, `(tokens)`, `(fraction)`, `(entries)`), and every row shows the
 value in effect; the default is the declared value, shown whenever nothing

@@ -122,6 +122,12 @@ export interface PiCacheOptions {
   pressureDegradeAgeGapSeconds: number;
   /** Window occupancy percent the midterm gate also requires. */
   midtermMinPercent: number;
+  /** Warn the agent before automatic compaction and hold it until acknowledged. */
+  compactionWarning: boolean;
+  /** Draw-free probability at which the warning is raised (0..1). */
+  compactionWarnProbability: number;
+  /** Full turns after the acknowledging turn before an in-run compaction. */
+  compactionWarnLeadTurns: number;
 }
 
 export class OptionsLoader {
@@ -205,6 +211,9 @@ export class OptionsLoader {
       pressureDegradeHalfLifeSeconds: number("pressureDegradeHalfLifeSeconds"),
       pressureDegradeAgeGapSeconds: number("pressureDegradeAgeGapSeconds"),
       midtermMinPercent: number("midtermMinPercent"),
+      compactionWarning: flag("compactionWarning"),
+      compactionWarnProbability: number("compactionWarnProbability"),
+      compactionWarnLeadTurns: number("compactionWarnLeadTurns"),
     };
   }
 

@@ -52,6 +52,19 @@ test("pre-cache: catalog lists the owned tools when configured", () => {
   assert(!/Model-callable tools: none/.test(catalog), "no empty-tools wording");
 });
 
+test("pre-cache: catalog lists ungated tools without gating them", async () => {
+  const catalog = new PreCacheTool(["cache_compact"], ["cache_compaction_ack"]).catalog();
+  assertMatches(catalog, /cache_compaction_ack\s+\(no pre_cache needed\)/, "ungated tool marked");
+  assert(!/Model-callable tools: none/.test(catalog), "not empty with only ungated tools");
+  assert(!/Model-callable tools: none/.test(new PreCacheTool([], ["x"]).catalog()),
+    "ungated-only list is not empty");
+
+  const pi = new FakePi();
+  new PreCacheTool(["cache_probe"], ["cache_compaction_ack"]).register(pi as never);
+  const [allowed] = (await pi.emit("tool_call", { toolName: "cache_compaction_ack" })) as unknown[];
+  assertEq(allowed, undefined, "ungated tool is allowed before pre_cache");
+});
+
 test("pre-cache: registers the tool and the gate", () => {
   const pi = new FakePi();
   new PreCacheTool().register(pi as never);
