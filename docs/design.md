@@ -432,8 +432,13 @@ disables hold-off): a request above the cap is cut down to it and the
 receipt says so, while an invalid value or a disabled hold-off leaves the
 gate armed. A hold replaces an acknowledgement, and lead turns apply again
 from scratch after the re-warning is acknowledged; a hold can also be
-requested after acknowledging. Holds may repeat. At the first `turn_end`
-where the hold has run out, the cycle resets; if compaction is still due at
+requested after acknowledging. Only one hold is allowed before each
+compaction: the allowance survives the hold's own expiry and the
+re-warning, is restored only by a completed compaction, session start, tree
+navigation, or switching the warning or auto-compaction off, and a second
+request is refused with `holdUsed` while the gate stays armed (or an earlier
+acknowledgement stays in place). At the first `turn_end`
+where the hold has run out, the cycle ends; if compaction is still due at
 that boundary a new warning is raised and the gate re-arms, otherwise it
 returns to idle. Only what the warning already holds (midterm and settle)
 is suppressed: idle-TTL, before-turn, explicit `cache_compact` and pi's own
@@ -446,11 +451,12 @@ cycle. The state machine:
 IDLE   ──turn_end: imminent && stop∉{aborted,error}──────────▶ WARNED (entry, gate armed)
 WARNED ──tool_call cache_compaction_ack──▶ gate lifted provisionally (answered)
 WARNED ──execute, no holdTurns──────────────────────────────▶ ACKED (ackTurn)
-WARNED/ACKED ──execute holdTurns=n, n∈ℤ≥1, cap>0───────────▶ HELD (holdTurn, granted=min(n,cap))
+WARNED/ACKED ──execute holdTurns=n, n∈ℤ≥1, cap>0───────────▶ HELD (holdTurn, granted=min(n,cap), hold used)
 WARNED ──execute invalid / cap=0─────────────────────────────▶ WARNED (gate re-armed, isError)
+WARNED/ACKED ──execute holdTurns, hold used──▶ unchanged (gate re-armed unless ACKED, isError holdUsed)
 HELD   ──execute (any)───────────────────────────────────────▶ HELD (no change)
-HELD   ──turn_end, granted full turns elapsed──▶ IDLE ──(same turn_end, imminent)──▶ WARNED
-any    ──compaction / session_start / tree / warning off / auto off──▶ IDLE
+HELD   ──turn_end, granted full turns elapsed──▶ IDLE (hold used) ──(same turn_end, imminent)──▶ WARNED
+any    ──compaction / session_start / tree / warning off / auto off──▶ IDLE (hold restored)
 ```
 
 `readyInRun` requires ACKED plus the lead turns. `readyAtSettle` is false
@@ -490,7 +496,7 @@ variables (the env-var idiom common to pi extensions):
 - `PI_CACHE_COMPACTION_WARN_PROBABILITY` (default 0.5),
   `PI_CACHE_COMPACTION_WARN_LEAD_TURNS` (default 2),
   `PI_CACHE_COMPACTION_WARN_MAX_HOLD_TURNS` (default 10; 0 disables
-  agent-requested hold-off)
+  agent-requested hold-off, one hold-off before each compaction)
 - Removed: `PI_CACHE_PIN_SESSION` — pi 0.87 providers key affinity on
   content (prompt_cache_key / sticky-routing headers pi-ai already
   sends), so header injection was inert; OpenAI bucket sharing is the

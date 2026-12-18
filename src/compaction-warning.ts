@@ -11,10 +11,12 @@
  * automatic compaction and resets the cycle whenever the context is
  * rewritten or the feature is switched off. Paths with no active agent
  * (idle TTL, before-turn input, pi's own threshold/overflow) never consult
- * it. Fail-open: the gate never throws. The acknowledgement may instead
- * ask to hold compaction off for whole turns: the gate lifts, the in-run
- * and settled compactions stay held for those turns, and the warning is
- * raised again afterwards when compaction is still due.
+ * it. Fail-open: the gate never throws. Once before each compaction the
+ * acknowledgement may instead ask to hold compaction off for whole turns:
+ * the gate lifts, the in-run and settled compactions stay held for those
+ * turns, and the warning is raised again afterwards when compaction is
+ * still due, then needing an acknowledgement. Only an external reset
+ * (compaction, session start, tree navigation, disable) restores the hold.
  */
 
 import { Type } from "typebox";
@@ -41,6 +43,7 @@ export type WarningResponse =
   | { outcome: "held"; granted: number; requested: number }
   | { outcome: "holding"; remaining: number }
   | { outcome: "holdDisabled" }
+  | { outcome: "holdUsed" }
   | { outcome: "invalid" };
 
 export class CompactionWarning {
@@ -60,6 +63,8 @@ export class CompactionWarning {
   private holdTurn: number | undefined;
   /** Whole turns the active hold lasts after the holding turn. */
   private holdTurns = 0;
+  /** The one hold-off before the next external reset was granted. */
+  private holdUsed = false;
 
   constructor(private readonly opts: CompactionWarningOptions) {
     this.toggle = new FeatureSwitch(opts.enabled);
@@ -76,13 +81,25 @@ export class CompactionWarning {
     this.reset();
   }
 
-  /** Forget the cycle (session start, compaction, tree navigation, disable). */
+  /** Forget the cycle and restore the one hold-off (session start,
+   *  compaction, tree navigation, disable). */
   reset(): void {
+    this.endCycle();
+    this.holdUsed = false;
+  }
+
+  /** End the current warn cycle; a used hold-off stays used. */
+  private endCycle(): void {
     this.warnedTurn = undefined;
     this.ackTurn = undefined;
     this.answered = false;
     this.holdTurn = undefined;
     this.holdTurns = 0;
+  }
+
+  /** Hold-off is enabled and not yet used before the next reset. */
+  private get holdAvailable(): boolean {
+    return this.opts.maxHoldTurns > 0 && !this.holdUsed;
   }
 
   /** Raised, unanswered and not held: the tool gate is armed. */
@@ -91,10 +108,11 @@ export class CompactionWarning {
   }
 
   /** The warning entry for this boundary, once per cycle, or undefined. A
-   *  hold whose turns have elapsed ends the cycle first, so a still-imminent
-   *  compaction is warned again at the same boundary. */
+   *  hold whose turns have elapsed ends the cycle first (the hold stays
+   *  used), so a still-imminent compaction is warned again at the same
+   *  boundary. */
   raise(imminent: boolean, stopReason?: string): ContextNoticeEntry | undefined {
-    if (this.holding && this.holdElapsed() >= this.holdTurns) this.reset();
+    if (this.holding && this.holdElapsed() >= this.holdTurns) this.endCycle();
     if (!this.enabled || !imminent || this.warnedTurn !== undefined) return undefined;
     if (stopReason !== undefined && CompactionWarning.SKIPPED_STOPS.has(stopReason)) {
       return undefined;
@@ -115,7 +133,7 @@ export class CompactionWarning {
   }
 
   /** Answer the warning: acknowledge (no holdTurns) or hold compaction off
-   *  for whole turns, capped at the configured limit. */
+   *  for whole turns, once before each reset, capped at the configured limit. */
   respond(holdTurns?: unknown): WarningResponse {
     if (this.warnedTurn === undefined) return { outcome: "none" };
     if (this.holding) {
@@ -134,11 +152,16 @@ export class CompactionWarning {
       this.answered = this.ackTurn !== undefined;
       return { outcome: "holdDisabled" };
     }
+    if (this.holdUsed) {
+      this.answered = this.ackTurn !== undefined;
+      return { outcome: "holdUsed" };
+    }
     const granted = Math.min(holdTurns, this.opts.maxHoldTurns);
     this.answered = true;
     this.ackTurn = undefined;
     this.holdTurn = this.opts.turn();
     this.holdTurns = granted;
+    this.holdUsed = true;
     return { outcome: "held", granted, requested: holdTurns };
   }
 
@@ -173,7 +196,7 @@ export class CompactionWarning {
       reason:
         "pi-cache: automatic compaction is due within the next few turns. " +
         `Call ${CompactionWarning.TOOL} to acknowledge` +
-        (this.opts.maxHoldTurns > 0 ? " (or with holdTurns to hold it off)" : "") +
+        (this.holdAvailable ? " (or with holdTurns to hold it off once)" : "") +
         ", then retry this call and save anything you still need before " +
         "compaction runs.",
     };
@@ -187,23 +210,27 @@ export class CompactionWarning {
       description:
         "Answer a pi-cache compaction warning. Call it only after a " +
         "[pi-cache] Compaction warning; other tool calls are blocked until " +
-        "you do. Omit holdTurns to acknowledge, or pass holdTurns to hold " +
-        "automatic compaction off for that many whole turns, after which the " +
-        "warning returns. No pre_cache call is needed.",
+        "you do. Omit holdTurns to acknowledge, or pass holdTurns once before " +
+        "each compaction to hold automatic compaction off for that many whole " +
+        "turns; the warning then returns and must be acknowledged. No " +
+        "pre_cache call is needed.",
       parameters: Type.Object({
         holdTurns: Type.Optional(
           Type.Integer({
             minimum: 1,
             description:
-              "Whole turns to hold automatic compaction off before the warning " +
-              "returns (capped by the configured limit); omit to acknowledge.",
+              "Whole turns to hold automatic compaction off, allowed once before " +
+              "each compaction (capped by the configured limit); omit to acknowledge.",
           }),
         ),
       }),
       annotations: { readOnlyHint: true },
       execute: async (_toolCallId: string, params: { holdTurns?: number }) => {
         const response = this.respond(params?.holdTurns);
-        const failed = response.outcome === "invalid" || response.outcome === "holdDisabled";
+        const failed =
+          response.outcome === "invalid" ||
+          response.outcome === "holdDisabled" ||
+          response.outcome === "holdUsed";
         return {
           content: [{ type: "text", text: this.receipt(response) }],
           details: {
@@ -246,14 +273,21 @@ export class CompactionWarning {
     );
   }
 
-  /** The hold-off offer, or nothing when hold-off is disabled. */
+  /** The one-time hold-off offer, the used notice, or nothing when disabled. */
   private holdSentence(): string {
     const max = this.opts.maxHoldTurns;
     if (max <= 0) return "";
+    if (this.holdUsed) {
+      return (
+        " The one hold-off allowed before this compaction is already used, so " +
+        "acknowledge this warning."
+      );
+    }
     return (
       ` If you need longer, call ${CompactionWarning.TOOL} with holdTurns ` +
-      `(1 to ${max} whole turns) instead: automatic compaction then holds off ` +
-      "for those turns and this warning returns afterwards."
+      `(1 to ${max} whole turns) instead, once: automatic compaction then holds ` +
+      "off for those turns and this warning returns afterwards, when it must be " +
+      "acknowledged."
     );
   }
 
@@ -276,8 +310,8 @@ export class CompactionWarning {
           (response.granted < response.requested
             ? ` (requested ${response.requested}, capped at ${this.opts.maxHoldTurns})`
             : "") +
-          "; tool calls are unblocked. The warning returns after that and asks " +
-          "for acknowledgement again."
+          "; tool calls are unblocked. The warning returns after that and must " +
+          "then be acknowledged; no further hold-off is allowed before this compaction."
         );
       case "holding":
         return (
@@ -288,6 +322,11 @@ export class CompactionWarning {
         return (
           `${tool}: holding compaction off is disabled (the hold-off limit is 0 ` +
           "turns); call it without holdTurns to acknowledge."
+        );
+      case "holdUsed":
+        return (
+          `${tool}: the one hold-off allowed before this compaction is already ` +
+          "used; call it without holdTurns to acknowledge."
         );
       case "invalid":
         return `${tool}: holdTurns must be a whole number of turns of at least 1.`;

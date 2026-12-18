@@ -1844,6 +1844,15 @@ test("extension: a hold lifts the gate, suppresses midterm and settle, then the 
       "read is blocked again after the hold",
     );
 
+    const secondHold = await ack!.execute("c3", { holdTurns: 2 });
+    assertEq(secondHold.isError, true, "second hold refused");
+    assertEq(secondHold.details.outcome, "holdUsed", "hold used outcome");
+    const stillBlocked = await pi.emit("tool_call", { toolName: "read" });
+    assert(
+      stillBlocked.some((result) => (result as { block?: boolean } | undefined)?.block === true),
+      "read is blocked after the refused second hold",
+    );
+
     const acknowledged = await ack!.execute("c2", {});
     assertEq(acknowledged.details.outcome, "acknowledged", "acknowledged after the hold");
     const leadTurn = await pi.emit("turn_end", { turnIndex: 4, toolResults: [{}] }, ctx);
@@ -1866,6 +1875,95 @@ test("extension: a hold lifts the gate, suppresses midterm and settle, then the 
     );
     assertEq(finalBoundary?.continue, true, "draft continues the run");
     assertEq(compactCalls.length, 0, "the draft path never calls ctx.compact");
+  } finally {
+    unsetEnv(PI_CACHE_KEYS);
+  }
+});
+
+test("extension: session_start restores the one hold-off", async () => {
+  const root = join(scratchDir(), "compaction-warning-hold-restore");
+  mkdirSync(root, { recursive: true });
+  setEnv({
+    PI_CACHE_LEDGER: join(root, "ledger.jsonl"),
+    PI_CODING_AGENT_DIR: dirname(join(root, "settings.json")),
+    PI_CACHE_FAST_COMPACT: "1",
+    PI_CACHE_COMPACTION_WARN_LEAD_TURNS: "1",
+    PI_CACHE_COMPACTION_WARN_MAX_HOLD_TURNS: "10",
+  });
+  try {
+    const { default: factory } = await import("../src/index.ts");
+    const pi = new MockPi();
+    factory(pi as never);
+    await pi.emit(
+      "message_end",
+      {
+        message: {
+          role: "assistant",
+          usage: { input: 1000, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 1001 },
+        },
+      },
+      { model: { id: "m1" } },
+    );
+    await waitFor(() => existsSync(join(root, "ledger.jsonl")), "ledger persisted");
+    const { ctx } = makeCtx({
+      model: { cost: { input: 0.8, cacheRead: 0.2, cacheWrite: 0 } },
+      getContextUsage: () => ({ percent: 50, tokens: 50_000, contextWindow: 100_000 }),
+      sessionManager: {
+        getSessionId: () => "sess1",
+        getSessionFile: () => "/x/s1.jsonl",
+        buildSessionProjection: () => toolTurnProjection(),
+      },
+    });
+    const ack = pi.tools.get("cache_compaction_ack") as
+      | {
+          execute: (id: string, params?: { holdTurns?: number }) => Promise<{
+            content: Array<{ text: string }>;
+            details: { outcome?: string; holdTurns?: number };
+            isError?: boolean;
+          }>;
+        }
+      | undefined;
+    assert(ack?.execute !== undefined, "cache_compaction_ack registered");
+
+    await pi.emit("turn_end", { turnIndex: 0, toolResults: [{}] }, ctx);
+    const held = await ack!.execute("c1", { holdTurns: 1 });
+    assertEq(held.details.outcome, "held", "first hold granted");
+
+    await pi.emit("turn_end", { turnIndex: 1, toolResults: [{}] }, ctx);
+    const returned = await pi.emit("turn_end", { turnIndex: 2, toolResults: [{}] }, ctx);
+    const returnedBoundary = returned[0] as
+      | { entries?: Array<{ type: string; customType?: string; content?: string }> }
+      | undefined;
+    assertEq(
+      returnedBoundary?.entries?.at(-1)?.customType,
+      "pi-cache-compaction-warning",
+      "warning returns after a one-turn hold",
+    );
+    const used = await ack!.execute("c2", { holdTurns: 1 });
+    assertEq(used.details.outcome, "holdUsed", "second hold refused before reset");
+
+    await pi.emit("session_start", { reason: "new" }, ctx);
+    await pi.emit(
+      "message_end",
+      {
+        message: {
+          role: "assistant",
+          usage: { input: 1000, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 1001 },
+        },
+      },
+      ctx,
+    );
+    const fresh = await pi.emit("turn_end", { turnIndex: 3, toolResults: [{}] }, ctx);
+    const freshBoundary = fresh[0] as
+      | { entries?: Array<{ type: string; customType?: string; content?: string }> }
+      | undefined;
+    assertMatches(
+      freshBoundary?.entries?.at(-1)?.content ?? "",
+      /instead, once/,
+      "session_start restores the hold offer",
+    );
+    const restored = await ack!.execute("c3", { holdTurns: 1 });
+    assertEq(restored.details.outcome, "held", "hold granted after session_start");
   } finally {
     unsetEnv(PI_CACHE_KEYS);
   }

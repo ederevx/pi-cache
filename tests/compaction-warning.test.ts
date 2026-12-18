@@ -45,8 +45,13 @@ const WARNING_LEAD_2 =
 
 const HOLD_SENTENCE_10 =
   " If you need longer, call cache_compaction_ack with holdTurns " +
-  "(1 to 10 whole turns) instead: automatic compaction then holds off " +
-  "for those turns and this warning returns afterwards.";
+  "(1 to 10 whole turns) instead, once: automatic compaction then holds " +
+  "off for those turns and this warning returns afterwards, when it must be " +
+  "acknowledged.";
+
+const HOLD_USED_SENTENCE =
+  " The one hold-off allowed before this compaction is already used, so " +
+  "acknowledge this warning.";
 
 function makeWarning(
   state: { turn: number },
@@ -177,9 +182,26 @@ test("compaction-warning: hold lifts the gate and returns the warning after its 
     assertEq(warning.readyAtSettle(), false, `still not ready at settle at turn ${turn}`);
   }
   state.turn = 4;
-  assert(warning.raise(true) !== undefined, "warning returns after the hold");
+  const returned = warning.raise(true);
+  assert(returned !== undefined, "warning returns after the hold");
+  assertEq(
+    returned?.content,
+    WARNING_LEAD_2 + HOLD_USED_SENTENCE,
+    "re-warning notes the used hold",
+  );
   assertEq(warning.pending, true, "gate re-armed");
   assertEq(warning.blockFor("read")?.block, true, "tools blocked again");
+  assertEq(
+    warning.blockFor("read")?.reason.includes("holdTurns"),
+    false,
+    "no hold in the re-armed block reason",
+  );
+  assertEq(warning.respond(2).outcome, "holdUsed", "second hold refused");
+  assertEq(warning.blockFor("read")?.block, true, "gate stays armed after the refused hold");
+  assertEq(warning.respond().outcome, "acknowledged", "re-warning is acknowledged");
+  assertEq(warning.readyInRun(), false, "lead turns start after the re-acknowledgement");
+  state.turn = 7;
+  assertEq(warning.readyInRun(), true, "lead turns elapse after the re-acknowledgement");
 });
 
 test("compaction-warning: a hold that ends while not due returns to idle", () => {
@@ -190,7 +212,10 @@ test("compaction-warning: a hold that ends while not due returns to idle", () =>
   state.turn = 3;
   assertEq(warning.raise(false), undefined, "not due after the hold");
   assertEq(warning.pending, false, "gate stays open");
-  assert(warning.raise(true) !== undefined, "later imminence raises normally");
+  const later = warning.raise(true);
+  assert(later !== undefined, "later imminence raises");
+  assertEq(later?.content, WARNING_LEAD_2 + HOLD_USED_SENTENCE, "later warning notes the used hold");
+  assertEq(warning.respond(1).outcome, "holdUsed", "allowance persists through idle");
 });
 
 test("compaction-warning: hold cap truncates and disabled hold-off refuses", async () => {
@@ -254,6 +279,50 @@ test("compaction-warning: a hold after acknowledging overrides the ack", () => {
   assertEq(held.outcome, "held", "then held");
   assertEq(warning.readyInRun(), false, "not ready in-run after hold");
   assertEq(warning.readyAtSettle(), false, "not ready at settle after hold");
+  state.turn = 4;
+  assert(warning.raise(true) !== undefined, "warning returns after ack-then-hold");
+  assertEq(warning.respond(2).outcome, "holdUsed", "second hold after ack-then-hold refused");
+});
+
+test("compaction-warning: reset restores the one hold-off", () => {
+  const state = { turn: 1 };
+  const warning = makeWarning(state);
+  warning.raise(true);
+  assertEq(warning.respond(2).outcome, "held", "held");
+  warning.reset();
+  const restored = warning.raise(true);
+  assertEq(restored?.content, WARNING_LEAD_2 + HOLD_SENTENCE_10, "offer restored after reset");
+  assertEq(warning.respond(2).outcome, "held", "hold granted again after reset");
+
+  warning.reset();
+  warning.raise(true);
+  assertEq(warning.respond(1).outcome, "held", "held before disable");
+  warning.setEnabled(false);
+  warning.setEnabled(true);
+  const reenabled = warning.raise(true);
+  assertEq(reenabled?.content, WARNING_LEAD_2 + HOLD_SENTENCE_10, "offer restored after re-enable");
+  assertEq(warning.respond(2).outcome, "held", "hold granted after re-enable");
+});
+
+test("compaction-warning: holdUsed keeps an acknowledgement and reports invalid input first", () => {
+  const state = { turn: 1 };
+  const warning = makeWarning(state);
+  warning.raise(true);
+  assertEq(warning.respond(2).outcome, "held", "held");
+  state.turn = 4;
+  assert(warning.raise(true) !== undefined, "warning returns");
+  assertEq(warning.respond("3").outcome, "invalid", "invalid string first");
+  assertEq(warning.respond(0).outcome, "invalid", "invalid number first");
+  assertEq(warning.respond().outcome, "acknowledged", "acknowledged");
+  assertEq(warning.respond(2).outcome, "holdUsed", "hold refused after ack");
+  assertEq(warning.readyAtSettle(), true, "ack stays in place");
+  assertEq(warning.blockFor("read"), undefined, "gate stays open");
+
+  const off = makeWarning({ turn: 1 }, { maxHoldTurns: 0 });
+  off.raise(true);
+  off.reset();
+  off.raise(true);
+  assertEq(off.respond(2).outcome, "holdDisabled", "disabled stays disabled after reset");
 });
 
 test("compaction-warning: reset and disable clear a hold", () => {
@@ -303,6 +372,22 @@ test("compaction-warning: registers the ack tool with holdTurns and gate", async
   assertEq(blockedAgain?.block, true, "invalid hold re-arms the gate");
 
   warning.reset();
+  warning.raise(true);
+  const firstHold = await tool.execute("id", { holdTurns: 1 });
+  assertEq(firstHold.details.outcome, "held", "first hold granted");
+  state.turn = 4;
+  warning.raise(true);
+  await pi.emit("tool_call", { toolName: "cache_compaction_ack" });
+  const used = await tool.execute("id", { holdTurns: 2 });
+  assertEq(used.isError, true, "second hold reports an error");
+  assertEq(used.details.outcome, "holdUsed", "second hold refused");
+  assertMatches(used.content[0].text, /already used/, "used receipt");
+  const [blockedUsed] = (await pi.emit("tool_call", { toolName: "read" })) as Array<{
+    block?: boolean;
+  }>;
+  assertEq(blockedUsed?.block, true, "gate re-arms after a refused second hold");
+
+  warning.reset();
   const [badEvent] = (await pi.emit("tool_call", null)) as unknown[];
   assertEq(badEvent, undefined, "malformed event fails open");
 });
@@ -321,4 +406,8 @@ test("compaction-warning: response variants are shaped as expected", () => {
   assertEq(held.outcome, "held", "held");
   const holding: WarningResponse = warning.respond();
   assertEq(holding.outcome, "holding", "holding");
+  state.turn = 3;
+  assert(warning.raise(true) !== undefined, "warning returns after a held turn");
+  const used: WarningResponse = warning.respond(1);
+  assertEq(used.outcome, "holdUsed", "hold used");
 });
