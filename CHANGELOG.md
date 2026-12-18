@@ -5,6 +5,31 @@ git tag, and the `version` in `package.json` matches the newest tag.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-17
+
+### Added
+
+- Automatic compaction that follows agent work warns the model before it
+  runs: once the draw-free pressure probability reaches the configured
+  threshold, one hidden tail line announces that compaction is due within
+  the next few turns, and every tool call except the acknowledgement,
+  `pre_cache` and `cache_compact` is blocked until the agent calls
+  `cache_compaction_ack`. An in-run compaction then waits the configured
+  lead turns; the settled compaction runs once the warning was seen or
+  acknowledged. Idle-TTL, before-turn, explicit and threshold/overflow
+  compactions are never held. New settings: `compactionWarning`
+  (`PI_CACHE_COMPACTION_WARNING`, default on), `compactionWarnProbability`
+  (`PI_CACHE_COMPACTION_WARN_PROBABILITY`, default 0.5) and
+  `compactionWarnLeadTurns` (`PI_CACHE_COMPACTION_WARN_LEAD_TURNS`,
+  default 2).
+
+### Changed
+
+- With the compaction warning enabled, the settled automatic compaction no
+  longer draws from the pressure probability: it compacts a seen or
+  acknowledged imminent window when imminence still holds, and the midterm
+  compaction waits for the acknowledgement plus the lead turns.
+
 ## [0.22.2] - 2026-12-12
 
 ### Fixed
